@@ -144,8 +144,8 @@ runner.save("results/sample")
     "total": 16839119512576
   },
   "coin_flips": null,
-  "accepted": 1,
-  "Y_after": 1,
+  "accepted": 0,
+  "Y_after": 0,
   "cumulative_flops": 16839119512576
 }
 ```
@@ -157,7 +157,7 @@ step 2+ 에서는 `coin_flips`가 채워진다:
   "step": 2,
   "phase": "predict_and_verify",
   "m": 1031,
-  "Y_before": 1,
+  "Y_before": 0,
   "flops": {
     "trunk": 13913431801952,
     "heads": 3043563206677,
@@ -186,7 +186,7 @@ step 2+ 에서는 `coin_flips`가 채워진다:
     }
   ],
   "accepted": 3,
-  "Y_after": 4,
+  "Y_after": 3,
   "cumulative_flops": 33808966876014
 }
 ```

@@ -100,7 +100,7 @@ def sample_coin_flips(acc, eta, rng):
     상세 로그가 필요할 때만 사용 (느리지만 flip 하나하나가 로그에 남음).
 
     반환: (accepted, flips_log)
-      - flips_log: [{"k":k, "a_k":a_k, "u":u, "accepted":bool}, ...]
+    - flips_log: [{"k":k, "a_k":a_k, "u":u, "accepted":bool}, ...]
     """
     accepted = 1
     flips = []
