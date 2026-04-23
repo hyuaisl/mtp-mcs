@@ -1,0 +1,8 @@
+# Python Intermediate Representation folder
+__pycache__/
+
+# Virtual environment folder
+venv/
+
+# The results of experiments (Too Large)
+results/

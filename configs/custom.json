@@ -1,0 +1,22 @@
+{
+  "name": "sample",
+  "model_config": "configs/llama2_7b.json",
+  "prompt_length": 1024,
+  "target_length": 100,
+  "eta": 7,
+  "acceptance": {
+    "type": "custom",
+    "a_values": [
+      0.94,
+      0.84,
+      0.72,
+      0.50,
+      0.40,
+      0.34
+    ]
+  },
+  "n_trials": 100000,
+  "seed": 42,
+  "detailed_first_k": 100000,
+  "output_dir": "results/sample"
+}

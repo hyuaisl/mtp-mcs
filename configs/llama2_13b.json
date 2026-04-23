@@ -1,0 +1,8 @@
+{
+  "name": "llama2-13b",
+  "vocab_size": 32000,
+  "hidden_size": 5120,
+  "intermediate_size": 13824,
+  "kv_head_size": 5120,
+  "layers": 40
+}

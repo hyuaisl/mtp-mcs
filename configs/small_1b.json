@@ -1,0 +1,8 @@
+{
+  "name": "small-1b",
+  "vocab_size": 32000,
+  "hidden_size": 2048,
+  "intermediate_size": 5504,
+  "kv_head_size": 2048,
+  "layers": 16
+}
