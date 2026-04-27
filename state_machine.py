@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, asdict
 from typing import List, Dict, Any, Optional
 
 from flops import FlopsCounter
-from acceptance import sample_pmf, sample_coin_flips, compute_pmf
+from acceptance import sample_coin_flips
 
 
 @dataclass
@@ -26,7 +26,7 @@ class StepLog:
     m: int
     Y_before: int
     flops: Dict[str, int]
-    coin_flips: Optional[List[Dict[str, Any]]]   # PMF 샘플러면 None
+    coin_flips: Optional[List[Dict[str, Any]]]
     accepted: int
     Y_after: int
     cumulative_flops: int
@@ -100,14 +100,6 @@ class MTPStateMachine:
         self.record = record_steps
         self.use_coin_flips = bool(use_coin_flips)
 
-        # PMF 캐시: 외부에서 주입받으면 사용, 없으면 여기서 계산
-        if self.use_coin_flips:
-            self._pmf = None
-        elif cached_pmf is not None:
-            self._pmf = cached_pmf
-        else:
-            self._pmf = compute_pmf(acceptance, self.eta)
-
         self.step_idx = 0
         self.Y = 0
         self.cumulative = 0
@@ -119,7 +111,7 @@ class MTPStateMachine:
             return None
         self.step_idx += 1
         is_first = (self.step_idx == 1)
-        m = self.x0 + self.Y + self.eta - 1 if not is_first else self.x0
+        m = self.x0 + self.Y + self.eta if not is_first else self.x0
         y_before = self.Y
 
         # FLOPs
@@ -130,15 +122,12 @@ class MTPStateMachine:
         # Acceptance
         if is_first:
             # step 1: base prediction 1개 확정, verify 없음
-            accepted = 1
+            accepted = 0
             flips = None
             phase = "predict_only"
         else:
             if self.use_coin_flips:
                 accepted, flips = sample_coin_flips(self.acc, self.eta, self.rng)
-            else:
-                accepted, flips = sample_pmf(self.acc, self.eta, self.rng,
-                                              cached_pmf=self._pmf)
             phase = "predict_and_verify"
         self.Y += accepted
 

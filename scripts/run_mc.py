@@ -4,7 +4,7 @@ Run a Monte-Carlo simulation.
 Usage:
     python scripts/run_mc.py --config configs/custom.json
     python scripts/run_mc.py --config configs/custom.json \
-                             --override eta=6 n_trials=10000
+                            --override eta=6 n_trials=10000
 """
 
 import argparse
@@ -62,7 +62,7 @@ def main():
     print(f"\n[save] {out_dir}")
     runner.save(out_dir)
     for fn in ["config.json", "summary.jsonl",
-               "detailed_sample.json", "aggregates.json"]:
+            "detailed_sample.json", "aggregates.json"]:
         fp = os.path.join(out_dir, fn)
         print(f"  {fn:22s} ({os.path.getsize(fp)/1024:.1f} KB)")
     print("\n[done]")
