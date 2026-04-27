@@ -1,0 +1,21 @@
+{
+  "name": "book",
+  "model_config": "configs/llama2_7b.json",
+  "prompt_length": 258,
+  "target_length": 100,
+  "eta": 20,
+  "acceptance": {
+    "type": "custom",
+    "a_values": [
+      0.87, 0.69, 0.53, 0.400, 0.301,
+      0.226, 0.169, 0.127, 0.095, 0.071,
+      0.054, 0.040, 0.030, 0.023, 0.017,
+      0.013, 0.010, 0.007, 0.005
+    ]
+  },
+  "n_trials": 100000,
+  "seed": 42,
+  "detailed_first_k": 100000,
+  "output_dir": "results/book",
+  "use_coin_flips": true
+}
