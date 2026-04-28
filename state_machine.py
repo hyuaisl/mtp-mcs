@@ -115,12 +115,12 @@ class MTPStateMachine:
         y_before = self.Y
 
         # FLOPs
-        do_verify = not is_first
+        do_verify = not is_first or self.eta == 1
         bd = self.fc.breakdown(m=m, eta=self.eta, do_verify=do_verify)
         self.cumulative += bd["total"]
 
         # Acceptance
-        if is_first:
+        if is_first or self.eta == 1:
             # step 1: base prediction 1개 확정, verify 없음
             accepted = 0
             flips = None
