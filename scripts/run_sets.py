@@ -63,7 +63,7 @@ def main():
         max_eta = sim_cfg.eta
         for model in model_configs:
             sim_cfg.model_config = model
-            for head_num in range(2, max_eta+1):
+            for head_num in range(1, max_eta+1):
                 sim_cfg.eta = head_num
                 sim_cfg.output_dir = "results/" + sim_cfg.name + f"_{model}_in{sim_cfg.prompt_length}_out{sim_cfg.target_length}"
                 runner = build_runner(sim_cfg, root_dir=ROOT)

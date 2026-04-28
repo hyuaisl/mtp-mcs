@@ -111,16 +111,23 @@ class MTPStateMachine:
             return None
         self.step_idx += 1
         is_first = (self.step_idx == 1)
-        m = self.x0 + self.Y + self.eta if not is_first else self.x0
+        if self.eta == 1:
+            m = self.x0 + self.Y
+        else:
+            m = self.x0 + self.Y + self.eta if not is_first else self.x0
         y_before = self.Y
 
         # FLOPs
-        do_verify = not is_first or self.eta == 1
+        do_verify = self.eta != 1 and not is_first
         bd = self.fc.breakdown(m=m, eta=self.eta, do_verify=do_verify)
         self.cumulative += bd["total"]
 
         # Acceptance
-        if is_first or self.eta == 1:
+        if self.eta == 1:
+            accepted = 1
+            flips = None
+            phase = "autoregressive"
+        elif is_first:
             # step 1: base prediction 1개 확정, verify 없음
             accepted = 0
             flips = None

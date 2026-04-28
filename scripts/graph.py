@@ -65,7 +65,7 @@ def save_graph(data_base_dir: str, save_dir: str, filename: str, model_y_lim: tu
     
     plt.xlabel('Number of Heads ($\eta$)', fontsize=14)
     plt.ylabel('Total FLOPs', fontsize=14)
-    plt.ylim(model_y_lim)
+    # plt.ylim(model_y_lim)
     plt.title(filename, fontsize=16)
     plt.grid(True, linestyle='--', alpha=0.7)
     plt.xticks(etas)
