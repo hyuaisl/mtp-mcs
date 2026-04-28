@@ -1,7 +1,7 @@
 {
   "name": "book",
   "model_config": "configs/llama2_7b.json",
-  "prompt_length": 258,
+  "prompt_length": 285,
   "target_length": 100,
   "eta": 20,
   "acceptance": {

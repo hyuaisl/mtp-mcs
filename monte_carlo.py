@@ -29,10 +29,10 @@ from state_machine import MTPStateMachine
 class SimConfig:
     """simulation(custom) config JSON 구조."""
     name: str
-    model_config: str          # 모델 config JSON 경로
+    model_config: str          # 모델 config JSON 경로 (변수 2)
     prompt_length: int
     target_length: int
-    eta: int
+    eta: int                   # 변수 1
     acceptance: Dict[str, Any]
     n_trials: int
     seed: int
@@ -171,23 +171,23 @@ class MonteCarloRunner:
             },
         }
 
-    def save(self, output_dir):
+    def save(self, output_dir, eta):
         os.makedirs(output_dir, exist_ok=True)
 
-        with open(os.path.join(output_dir, "config.json"), "w") as f:
+        with open(os.path.join(output_dir, f"head{eta}_config.json"), "w") as f:
             json.dump(self.cfg.to_dict(), f, indent=2)
 
-        with open(os.path.join(output_dir, "summary.jsonl"), "w") as f:
+        with open(os.path.join(output_dir, f"head{eta}_summary.jsonl"), "w") as f:
             for s in self.summaries:
                 f.write(json.dumps(s, separators=(",", ":")) + "\n")
 
-        with open(os.path.join(output_dir, "detailed_sample.json"), "w") as f:
-            json.dump({
-                "note": f"first {len(self.detailed)} trials with full step-by-step logs",
-                "trials": self.detailed,
-            }, f, indent=2)
+        # with open(os.path.join(output_dir, "detailed_sample.json"), "w") as f:
+        #     json.dump({
+        #         "note": f"first {len(self.detailed)} trials with full step-by-step logs",
+        #         "trials": self.detailed,
+        #     }, f, indent=2)
 
-        with open(os.path.join(output_dir, "aggregates.json"), "w") as f:
+        with open(os.path.join(output_dir, f"head{eta}_aggregates.json"), "w") as f:
             json.dump(self.aggregates(), f, indent=2)
 
 

@@ -1,8 +1,8 @@
 {
-  "name": "small-1b",
-  "vocab_size": 32000,
+  "name": "llama3.2-1b",
+  "vocab_size": 128256,
   "hidden_size": 2048,
-  "intermediate_size": 5504,
-  "kv_head_size": 2048,
+  "intermediate_size": 8192,
+  "kv_head_size": 512,
   "layers": 16
 }

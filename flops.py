@@ -71,7 +71,7 @@ class FlopsCounter:
 
     def unembedding(self, n_vectors):
         # n_vectors개의 latent 각각 rmsnorm + unembed + softmax
-        per = (4 * self.H + 2) + (2 * self.H - 1) * self.V + (5 * self.V - 2)
+        per = (4 * self.H + 2) + (2 * self.H - 1) * self.V
         return n_vectors * per
 
     def compare(self, eta):

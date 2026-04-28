@@ -1,0 +1,94 @@
+{
+    "Llama3-2_1B": {
+        "model_config": {
+            "V": 128256,
+            "H": 2048,
+            "I": 8192,
+            "KV": 512,
+            "L": 16
+        },
+        "coefficients": {
+            "trunk": {
+                "alpha_2": 131152,
+                "alpha_1": 1946853408,
+                "alpha_0": 0
+            },
+            "head": {
+                "alpha_2": 8197,
+                "alpha_1": 121678338,
+                "alpha_0": 0
+            },
+            "unembedding": 525216514,
+            "compare": 128255
+        }
+    },
+    "Llama2_7B": {
+        "model_config": {
+            "V": 32000,
+            "H": 4096,
+            "I": 11008,
+            "KV": 4096,
+            "L": 32
+        },
+        "coefficients": {
+            "trunk": {
+                "alpha_2": 524448,
+                "alpha_1": 12954378304,
+                "alpha_0": 0
+            },
+            "head": {
+                "alpha_2": 16389,
+                "alpha_1": 404824322,
+                "alpha_0": 0
+            },
+            "unembedding": 262128386,
+            "compare": 31999
+        }
+    },
+    "Llama2_13B": {
+        "model_config": {
+            "V": 32000,
+            "H": 5120,
+            "I": 13824,
+            "KV": 5120,
+            "L": 40
+        },
+        "coefficients": {
+            "trunk": {
+                "alpha_2": 819400,
+                "alpha_1": 25379246160,
+                "alpha_0": 0
+            },
+            "head": {
+                "alpha_2": 20485,
+                "alpha_1": 634481154,
+                "alpha_0": 0
+            },
+            "unembedding": 327668482,
+            "compare": 31999
+        }
+    },
+    "Llama2_70B": {
+        "model_config": {
+            "V": 32000,
+            "H": 8192,
+            "I": 28672,
+            "KV": 1024,
+            "L": 80
+        },
+        "coefficients": {
+            "trunk": {
+                "alpha_2": 2621840,
+                "alpha_1": 136914944160,
+                "alpha_0": 0
+            },
+            "head": {
+                "alpha_2": 32773,
+                "alpha_1": 1711436802,
+                "alpha_0": 0
+            },
+            "unembedding": 524288770,
+            "compare": 31999
+        }
+    }
+}
