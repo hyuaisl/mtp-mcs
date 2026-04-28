@@ -81,8 +81,8 @@ class FlopsCounter:
     def breakdown(self, m, eta, do_verify):
         """
         한 step의 FLOPs breakdown.
-          - step 1 (do_verify=False): η개 head latent → unembedding (draft 생성)
-          - step 2+ (do_verify=True): η² 개 latent → unembedding, η번 compare
+            - step 1 (do_verify=False): η개 head latent → unembedding (draft 생성)
+            - step 2+ (do_verify=True): η² 개 latent → unembedding, η번 compare
         """
         tr = self.trunk(m)
         hd = self.heads(m, eta)
