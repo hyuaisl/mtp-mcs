@@ -65,7 +65,7 @@ def save_graph(data_base_dir: str, save_dir: str, filename: str, model_y_lim: tu
     
     plt.xlabel('Number of Heads ($\eta$)', fontsize=14)
     plt.ylabel('Total FLOPs', fontsize=14)
-    # plt.ylim(model_y_lim)
+    plt.ylim(model_y_lim)
     plt.title(filename, fontsize=16)
     plt.grid(True, linestyle='--', alpha=0.7)
     plt.xticks(etas)
@@ -88,12 +88,12 @@ if __name__ == '__main__':
     for task in ["book", "code"]:   
         for model in model_configs:
             if model == "llama2_7b":
-                model_y_lim = (120, 280)
+                model_y_lim = (120, 450)
             elif model == "llama2_13b":
-                model_y_lim = (225, 500)
+                model_y_lim = (225, 900)
             elif model == "llama2_70b":
-                model_y_lim = (1100, 2500)
+                model_y_lim = (1100, 5000)
             else:
                 model_y_lim = (20, 70)
             save_graph(f'/home/son/Desktop/gits/mtp-mcs/results/{task}_configs/{model}.json_in285_out100',
-                    'results/graph', f'{task}_{model}_in258_out100.png', model_y_lim)
+                    'results/graph', f'{task}_{model}_in285_out100.png', model_y_lim)

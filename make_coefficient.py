@@ -1,42 +1,42 @@
 import json
 
 class FlopsCoefficientExtractor:
-    def __init__(self, V, H, I, KV, L):
-        self.V = V
-        self.H = H
-        self.I = I
-        self.KV = KV
-        self.L = L
+    def __init__(self, vocab_size, hidden_size, intermediate_size, kv_head_size, shared_trunk_layers):
+        self.vocab_size = vocab_size
+        self.hidden_size = hidden_size
+        self.intermediate_size = intermediate_size
+        self.kv_head_size = kv_head_size
+        self.shared_trunk_layers = shared_trunk_layers
 
     def get_coefficients(self):
-        H, I, KV, V, L = self.H, self.I, self.KV, self.V, self.L
+        hidden_size, intermediate_size, kv_head_size, vocab_size, shared_trunk_layers = self.hidden_size, self.intermediate_size, self.kv_head_size, self.vocab_size, self.shared_trunk_layers
         
         # n^2 계수
-        block_alpha_2 = 4 * H + 5
+        block_alpha_2 = 4 * hidden_size + 5
         
         # n^1 계수
         block_alpha_1 = (
-            (4 * H + 2) +                           # rmsnorm
-            (H + 2 * KV) * (2 * H - 1) +            # qkv
-            3 * (H + KV) +                          # rope
-            -(2 + H) +                              # attn (n^2 제외 부분)
-            (2 * H - 1) * H +                       # oproj
-            H +                                     # res1
-            (4 * H + 2) +                           # rms2
-            (4 * H - 2) * I +                       # gate_up
-            5 * I +                                 # silu
-            (2 * I - 1) * H +                       # down
-            H                                       # res2
+            (4 * hidden_size + 2) +                           # rmsnorm
+            (hidden_size + 2 * kv_head_size) * (2 * hidden_size - 1) +            # qkv
+            3 * (hidden_size + kv_head_size) +                          # rope
+            -(2 + hidden_size) +                              # attn (n^2 제외 부분)
+            (2 * hidden_size - 1) * hidden_size +                       # oproj
+            hidden_size +                                     # res1
+            (4 * hidden_size + 2) +                           # rms2
+            (4 * hidden_size - 2) * intermediate_size +                       # gate_up
+            5 * intermediate_size +                                 # silu
+            (2 * intermediate_size - 1) * hidden_size +                       # down
+            hidden_size                                       # res2
         )
         
         # 상수항
         block_alpha_0 = 0
 
-        # Trunk (L 곱함)
+        # Trunk (shared_trunk_layers 곱함)
         trunk_coeffs = {
-            "alpha_2": L * block_alpha_2,
-            "alpha_1": L * block_alpha_1,
-            "alpha_0": L * block_alpha_0
+            "alpha_2": (shared_trunk_layers-1) * block_alpha_2,
+            "alpha_1": (shared_trunk_layers-1) * block_alpha_1,
+            "alpha_0": (shared_trunk_layers-1) * block_alpha_0
         }
 
         # Head (1 레이어 기준)
@@ -47,8 +47,8 @@ class FlopsCoefficientExtractor:
         }
 
         # Verify 관련 상수항
-        alpha_unembedding = (4 * H + 2) + (2 * H - 1) * V
-        alpha_compare = V - 1
+        alpha_unembedding = (4 * hidden_size + 2) + (2 * hidden_size - 1) * vocab_size
+        alpha_compare = vocab_size - 1
 
         return {
             "trunk": trunk_coeffs,
@@ -57,15 +57,11 @@ class FlopsCoefficientExtractor:
             "compare": alpha_compare
         }
 
-# ==========================================
-# 💡 여기서 4개 모델의 파라미터를 직접 수정하세요.
-# V: vocab_size, H: hidden_size, I: intermediate_size, KV: kv_head_size, L: layers
-# ==========================================
 models_config = {
-    "Llama3-2_1B": {"V": 128256, "H": 2048, "I": 8192, "KV": 512, "L": 16},
-    "Llama2_7B": {"V": 32000, "H": 4096, "I": 11008, "KV": 4096, "L": 32},
-    "Llama2_13B": {"V": 32000, "H": 5120, "I": 13824, "KV": 5120, "L": 40},
-    "Llama2_70B": {"V": 32000, "H": 8192, "I": 28672, "KV": 1024, "L": 80}
+    "Llama3-2_1B": {"vocab_size": 128256, "hidden_size": 2048, "intermediate_size": 8192, "kv_head_size": 512, "shared_trunk_layers": 16},
+    "Llama2_7B": {"vocab_size": 32000, "hidden_size": 4096, "intermediate_size": 11008, "kv_head_size": 4096, "shared_trunk_layers": 32},
+    "Llama2_13B": {"vocab_size": 32000, "hidden_size": 5120, "intermediate_size": 13824, "kv_head_size": 5120, "shared_trunk_layers": 40},
+    "Llama2_70B": {"vocab_size": 32000, "hidden_size": 8192, "intermediate_size": 28672, "kv_head_size": 1024, "shared_trunk_layers": 80}
 }
 
 def main():

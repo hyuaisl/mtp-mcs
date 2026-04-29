@@ -6,8 +6,6 @@ FLOPs counter for one MTP forward pass.
   - heads       : η개 MTP head (각각 transformer block)
   - unembedding : η × η latent vectors → vocab logits
   - compare     : η개 greedy compare (verification)
-
-공식은 사용자의 calculate_FLOPs_MTP.py 에서 그대로 가져옴.
 """
 
 import json
@@ -64,7 +62,7 @@ class FlopsCounter:
 
     # --- 공개 API ---
     def trunk(self, m):
-        return self.L * self._block(m)
+        return (self.L-1) * self._block(m)
 
     def heads(self, m, eta):
         return eta * self._block(m)
