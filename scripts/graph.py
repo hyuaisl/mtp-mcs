@@ -47,20 +47,21 @@ def save_overlay_graph_bw(task: str, model_configs: list, save_dir: str):
         if not data_points:
             continue
 
+        baseline_flops = data_points[0][1]
         etas = [pt[0] for pt in data_points]
-        means_tflops = [pt[1] / 1e12 for pt in data_points]
-        stds_tflops = [pt[2] / 1e12 for pt in data_points]
+        normalized_means = [pt[1] / baseline_flops for pt in data_points]
+        normalized_stds = [pt[2] / baseline_flops for pt in data_points]
         
         # 할당된 흑백 스타일 가져오기
         style = styles[idx % len(styles)]
         
-        lower_error = np.zeros(len(means_tflops)-1)
-        upper_error = 3 * np.array(stds_tflops[1:])
+        lower_error = np.zeros(len(normalized_means)-1)
+        upper_error = 3 * np.array(normalized_stds[1:])
         # 3. 데이터 플로팅
         if model == "small_1b":
             model = "llama3-2_1b"
         plt.plot(
-            etas, means_tflops, 
+            etas, normalized_means, 
             label=model, 
             color=style['color'], 
             linestyle=style['linestyle'], 
@@ -69,7 +70,7 @@ def save_overlay_graph_bw(task: str, model_configs: list, save_dir: str):
             zorder=3
         )
         _, caps, _ = plt.errorbar(
-            x=etas[1:], y=means_tflops[1:], yerr=[lower_error, upper_error], 
+            x=etas[1:], y=normalized_means[1:], yerr=[lower_error, upper_error], 
             fmt='none', marker=style['marker'],
             capsize=5, capthick=1.5, elinewidth=1.5, markersize=8,
             alpha=0.9, ecolor='black'
@@ -78,8 +79,8 @@ def save_overlay_graph_bw(task: str, model_configs: list, save_dir: str):
     
     # 4. 축 레이블 및 타이틀 (가독성을 위해 폰트 굵게)
     plt.xlabel('Number of Heads ($\eta$)', fontsize=14, fontweight='bold')
-    plt.ylabel('Total FLOPs (TFLOPs)', fontsize=14, fontweight='bold')
-    plt.title(f'Task: {task} log scale', fontsize=16, fontweight='bold')
+    plt.ylabel('Total FLOPs Ratio', fontsize=14, fontweight='bold')
+    plt.title(f'Task: {task}', fontsize=16, fontweight='bold')
     
     ax = plt.gca()
     plt.xticks(np.arange(1, 21, 1))
@@ -95,7 +96,6 @@ def save_overlay_graph_bw(task: str, model_configs: list, save_dir: str):
     plt.grid(True, linestyle='--', color='#dddddd', alpha=0.8) # 연하고 깔끔한 그리드
     for spine in ax.spines.values():
         spine.set_linewidth(1.2) # 테두리를 살짝 두껍게 하여 단단한 느낌 부여
-    # plt.yscale('log')
     # 7. 범례 테두리 추가로 뚜렷하게
     plt.legend(fontsize=12, framealpha=1.0, edgecolor='black', loc='upper right')
     plt.tight_layout()
