@@ -43,7 +43,7 @@ def main():
                     "configs/small_1b.json"
                 ]
     
-    for cfg_path in ["configs/wiki_custom.json", "configs/easy_custom.json", "configs/robot_custom.json"]:
+    for cfg_path in ["configs/easy_custom.json", "configs/medium_custom.json", "configs/robot_custom.json"]:
         if not os.path.isabs(cfg_path):
             cfg_path = os.path.join(ROOT, cfg_path)
         with open(cfg_path) as f:

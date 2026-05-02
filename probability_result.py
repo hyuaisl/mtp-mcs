@@ -1,7 +1,6 @@
 import numpy as np
 import matplotlib.pyplot as plt
 import os
-from scipy.optimize import curve_fit
 
 def save_asymptote_graph(save_dir: str, filename: str):
     # 1. 대상 폴더가 없으면 생성
@@ -19,14 +18,18 @@ def save_asymptote_graph(save_dir: str, filename: str):
         probs = (C + (1 - C) * np.exp(-k * (x - 1))) ** x
         return probs
 
-    C_robot = 0.7800
+    C_robot = 0.7900
     k_robot = 0.9000
     robot_probs = calculate_mtp_probs(C_robot, k_robot)
 
-    C_easy = 0.8500
+    C_easy = 0.7900
     k_easy = 0.0500
     easy_probs = calculate_mtp_probs(C_easy, k_easy)
     
+    C_medium = 0.7900
+    k_medium = 0.1000
+    medium_probs = calculate_mtp_probs(C_medium, k_medium)
+
     accuracy = wiki
 
     def exp_decay(x, k, c):
