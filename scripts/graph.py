@@ -2,98 +2,119 @@ import json
 import glob
 import os
 import matplotlib.pyplot as plt
+import numpy as np
+import matplotlib.ticker as ticker
 
-def save_graph(data_base_dir: str, save_dir: str, filename: str, model_y_lim: tuple):
+def save_overlay_graph_bw(task: str, model_configs: list, save_dir: str):
     """
-    지정된 디렉토리에서 aggregates.json 파일들을 읽어 
-    FLOPs vs Head(eta) 그래프를 그리고 이미지 파일로 저장합니다.
-    
-    :param data_base_dir: 데이터(JSON 파일들)가 있는 최상위 폴더 경로
-    :param save_dir: 그래프 이미지를 저장할 대상 폴더 경로
-    :param filename: 저장할 이미지 파일의 이름
+    여러 모델의 FLOPs 데이터를 흑백/출판용 스타일의 선형 그래프로 오버레이하여 저장합니다.
     """
-    # 1. 대상 폴더가 없으면 생성
     os.makedirs(save_dir, exist_ok=True)
     
-    # 2. 모든 aggregates.json 파일 찾기
-    file_paths = glob.glob(os.path.join(data_base_dir, "head*_aggregates.json"))
-    
-    if not file_paths:
-        print(f"경고: '{data_base_dir}' 하위에서 aggregates.json을 찾을 수 없습니다.")
-        return
-
-    data_points = []
-    
-    # 3. 데이터 추출 (이미 계산된 mean, std 사용)
-    for path in file_paths:
-        try:
-            with open(path, 'r') as f:
-                data = json.load(f)
-                
-                # aggregates.json 구조에 맞춰 바로 가져오기
-                eta = data["setup"]["eta"]
-                mean_flops = data["total_flops"]["mean"]
-                std_flops = data["total_flops"]["std"]
-                
-                data_points.append((eta, mean_flops, std_flops))
-        except Exception as e:
-            print(f"[{path}] 파일 읽기 또는 파싱 실패: {e}")
-            continue
-            
-    # 4. 데이터 정렬 (eta 오름차순)
-    data_points.sort(key=lambda x: x[0])
-    
-    if not data_points:
-        print("그래프를 그릴 유효한 데이터가 없습니다.")
-        return
-
-    etas = [pt[0] for pt in data_points]
-    means = [pt[1] for pt in data_points]
-    stds = [pt[2] for pt in data_points]
-
-    means_tflops = [m / 1e12 for m in means]
-    stds_tflops = [s / 1e12 for s in stds]
-    
-    # 5. 백그라운드에서 그래프 그리기
+    # 1. 캔버스 및 폰트 기본 설정
     plt.figure(figsize=(10, 6))
     
-    plt.errorbar(
-        x=etas, y=means_tflops, yerr=stds_tflops, fmt='-o',
-        capsize=5, capthick=2, elinewidth=2,
-        color='#1f77b4', ecolor='#d62728', markersize=8
-    )
+    # 2. 흑백 구분을 위한 선 스타일, 마커, 색상 조합 (명도와 패턴을 다르게)
+    styles = [
+        {'color': '#444444',   'linestyle': '-',  'marker': 'o'},  # 검은색 실선 + 원
+        {'color': '#777777', 'linestyle': '--', 'marker': 's'},  # 짙은 회색 파선 + 사각형
+        {'color': '#aaaaaa', 'linestyle': '-.', 'marker': 'D'},  # 중간 회색 1점 쇄선 + 삼각형
+        {'color': '#555555', 'linestyle': ':',  'marker': '^'}   # 밝은 회색 점선 + 다이아몬드
+    ]
     
-    plt.xlabel('Number of Heads ($\eta$)', fontsize=14)
-    plt.ylabel('Total FLOPs', fontsize=14)
-    plt.ylim(model_y_lim)
-    plt.title(filename, fontsize=16)
-    plt.grid(True, linestyle='--', alpha=0.7)
-    plt.xticks(etas)
-    plt.ticklabel_format(axis='y', style='sci', scilimits=(0,0))
+    for idx, model in enumerate(model_configs):
+        data_base_dir = f'/home/son/Desktop/gits/mtp-mcs/results/{task}_configs/{model}.json_in285_out100'
+        file_paths = glob.glob(os.path.join(data_base_dir, "head*_aggregates.json"))
+        
+        if not file_paths:
+            print(f"경고: '{data_base_dir}' 데이터를 찾을 수 없습니다. 건너뜁니다.")
+            continue
+
+        data_points = []
+        for path in file_paths:
+            try:
+                with open(path, 'r') as f:
+                    data = json.load(f)
+                    eta = data["setup"]["eta"]
+                    mean_flops = data["total_flops"]["mean"]
+                    std_flops = data["total_flops"]["std"]
+                    data_points.append((eta, mean_flops, std_flops))
+            except Exception as e:
+                print(f"[{path}] 파일 읽기 실패: {e}")
+                continue
+                
+        data_points.sort(key=lambda x: x[0])
+        if not data_points:
+            continue
+
+        etas = [pt[0] for pt in data_points]
+        means_tflops = [pt[1] / 1e12 for pt in data_points]
+        stds_tflops = [pt[2] / 1e12 for pt in data_points]
+        
+        # 할당된 흑백 스타일 가져오기
+        style = styles[idx % len(styles)]
+        
+        lower_error = np.zeros(len(means_tflops)-1)
+        upper_error = 3 * np.array(stds_tflops[1:])
+        # 3. 데이터 플로팅
+        if model == "small_1b":
+            model = "llama3-2_1b"
+        plt.plot(
+            etas, means_tflops, 
+            label=model, 
+            color=style['color'], 
+            linestyle=style['linestyle'], 
+            marker=style['marker'], 
+            markersize=7,
+            zorder=3
+        )
+        _, caps, _ = plt.errorbar(
+            x=etas[1:], y=means_tflops[1:], yerr=[lower_error, upper_error], 
+            fmt='none', marker=style['marker'],
+            capsize=5, capthick=1.5, elinewidth=1.5, markersize=8,
+            alpha=0.9, ecolor='black'
+        )
+        caps[0].set_visible(False)
+    
+    # 4. 축 레이블 및 타이틀 (가독성을 위해 폰트 굵게)
+    plt.xlabel('Number of Heads ($\eta$)', fontsize=14, fontweight='bold')
+    plt.ylabel('Total FLOPs (TFLOPs)', fontsize=14, fontweight='bold')
+    plt.title(f'Task: {task} log scale', fontsize=16, fontweight='bold')
+    
+    ax = plt.gca()
+    plt.xticks(np.arange(1, 21, 1))
+    # 5. 눈금 수치 및 포맷팅 설정
+    # y축에 1e3 표기 대신 천 단위 콤마(예: 1,000, 2,000)를 찍어줍니다.
+    ax.yaxis.set_major_formatter(ticker.FuncFormatter(lambda x, p: format(int(x), ',')))
+    
+    # 눈금(tick)을 좀 더 촘촘하고 균일하게 분할합니다 (최대 10개 구간).
+    ax.yaxis.set_major_locator(ticker.MaxNLocator(nbins=10))
+    plt.tick_params(axis='both', which='major', labelsize=12)
+    
+    # 6. 배경 그리드 및 테두리(Spines) 미관 개선
+    plt.grid(True, linestyle='--', color='#dddddd', alpha=0.8) # 연하고 깔끔한 그리드
+    for spine in ax.spines.values():
+        spine.set_linewidth(1.2) # 테두리를 살짝 두껍게 하여 단단한 느낌 부여
+    # plt.yscale('log')
+    # 7. 범례 테두리 추가로 뚜렷하게
+    plt.legend(fontsize=12, framealpha=1.0, edgecolor='black', loc='upper right')
     plt.tight_layout()
     
-    # 6. 이미지 저장 및 메모리 해제
+    # 8. 저장 (여백을 깔끔하게 잘라내는 bbox_inches='tight' 옵션 추가)
+    filename = f'{task}_models_overlay_in285_out100.png'
     save_path = os.path.join(save_dir, filename)
-    plt.savefig(save_path, dpi=300)
+    plt.savefig(save_path, dpi=300, bbox_inches='tight')
     plt.close() 
     
-    print(f"그래프 저장 완료: {save_path}")
+    print(f"[{task}] 흑백 오버레이 그래프 저장 완료: {save_path}")
 
 if __name__ == '__main__':
-    model_configs = ["llama2_7b",
-                    "llama2_13b", 
-                    "llama2_70b", 
-                    "small_1b"
-                ]
-    for task in ["book", "code"]:   
-        for model in model_configs:
-            if model == "llama2_7b":
-                model_y_lim = (120, 450)
-            elif model == "llama2_13b":
-                model_y_lim = (225, 900)
-            elif model == "llama2_70b":
-                model_y_lim = (1100, 5000)
-            else:
-                model_y_lim = (20, 70)
-            save_graph(f'/home/son/Desktop/gits/mtp-mcs/results/{task}_configs/{model}.json_in285_out100',
-                    'results/graph', f'{task}_{model}_in285_out100.png', model_y_lim)
+    model_configs = [
+        "llama2_7b",
+        "llama2_13b", 
+        "llama2_70b", 
+        "small_1b"
+    ]
+    
+    for task in ["book", "code"]:
+        save_overlay_graph_bw(task, model_configs, 'results/graph2')

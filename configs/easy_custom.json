@@ -1,0 +1,21 @@
+{
+  "name": "easy",
+  "model_config": "configs/llama2_7b.json",
+  "prompt_length": 285,
+  "target_length": 100,
+  "eta": 20,
+  "acceptance": {
+    "type": "custom",
+    "a_values": [
+      0.98542235, 0.9577852,  0.9190078,  0.87124293, 0.81672166,
+      0.7576209,  0.69596015, 0.633529,   0.57184422, 0.51213244, 0.45533363,
+      0.40211991, 0.35292456, 0.30797661, 0.2673375,  0.23093685, 0.19860557,
+      0.17010511, 0.14515221
+    ]
+  },
+  "n_trials": 100000,
+  "seed": 42,
+  "detailed_first_k": 100000,
+  "output_dir": "results/easy",
+  "use_coin_flips": true
+}

@@ -11,7 +11,6 @@ import argparse
 import json
 import os
 import sys
-from graph import save_graph
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -44,7 +43,7 @@ def main():
                     "configs/small_1b.json"
                 ]
     
-    for cfg_path in ["configs/book_custom.json", "configs/code_custom.json"]:
+    for cfg_path in ["configs/wiki_custom.json", "configs/easy_custom.json", "configs/robot_custom.json"]:
         if not os.path.isabs(cfg_path):
             cfg_path = os.path.join(ROOT, cfg_path)
         with open(cfg_path) as f:

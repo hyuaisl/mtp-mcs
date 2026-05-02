@@ -1,0 +1,21 @@
+{
+  "name": "robot",
+  "model_config": "configs/llama2_7b.json",
+  "prompt_length": 285,
+  "target_length": 100,
+  "eta": 20,
+  "acceptance": {
+    "type": "custom",
+    "a_values": [
+        1.0, 0.75593517, 0.54406944, 0.39902409, 0.30001552, 0.22946662,
+        0.17722807, 0.13758017, 0.10707163, 0.08342915, 0.06504395, 0.05072347,
+        0.03956055, 0.03085593, 0.02406718, 0.01877225, 0.0146423, 0.01142098,
+        0.00890836, 0.00694852
+    ]
+  },
+  "n_trials": 100000,
+  "seed": 42,
+  "detailed_first_k": 100000,
+  "output_dir": "results/robot",
+  "use_coin_flips": true
+}
