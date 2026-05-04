@@ -16,10 +16,10 @@ def save_overlay_graph_bw(task: str, model_configs: list, save_dir: str):
     
     # 2. 흑백 구분을 위한 선 스타일, 마커, 색상 조합 (명도와 패턴을 다르게)
     styles = [
-        {'color': '#444444',   'linestyle': '-',  'marker': 'o'},  # 검은색 실선 + 원
-        {'color': '#777777', 'linestyle': '--', 'marker': 's'},  # 짙은 회색 파선 + 사각형
-        {'color': '#aaaaaa', 'linestyle': '-.', 'marker': 'D'},  # 중간 회색 1점 쇄선 + 삼각형
-        {'color': '#555555', 'linestyle': ':',  'marker': '^'}   # 밝은 회색 점선 + 다이아몬드
+        {'color': '#1f77b4',   'linestyle': '-',  'marker': 'o'},  # 검은색 실선 + 원
+        {'color': '#ff7f0e', 'linestyle': '--', 'marker': 's'},  # 짙은 회색 파선 + 사각형
+        {'color': '#2ca02c', 'linestyle': '-.', 'marker': 'D'},  # 중간 회색 1점 쇄선 + 삼각형
+        {'color': '#d62728', 'linestyle': ':',  'marker': '^'}   # 밝은 회색 점선 + 다이아몬드
     ]
     
     for idx, model in enumerate(model_configs):
@@ -69,13 +69,20 @@ def save_overlay_graph_bw(task: str, model_configs: list, save_dir: str):
             markersize=7,
             zorder=3
         )
-        _, caps, _ = plt.errorbar(
-            x=etas[1:], y=normalized_means[1:], yerr=[lower_error, upper_error], 
-            fmt='none', marker=style['marker'],
-            capsize=5, capthick=1.5, elinewidth=1.5, markersize=8,
-            alpha=0.9, ecolor='black'
-        )
-        caps[0].set_visible(False)
+        # 최적점 (가장 낮은 FLOPs Ratio) 찾기
+        min_idx = np.argmin(normalized_means)
+        opt_eta = etas[min_idx]
+        opt_val = normalized_means[min_idx]
+        
+        # 최적점을 검은색으로 강조 (zorder=5를 주어 다른 선들 위로 올라오게 함)
+        plt.plot(opt_eta, opt_val, marker='o', color='black', markersize=9, zorder=5)
+        # _, caps, _ = plt.errorbar(
+        #     x=etas[1:], y=normalized_means[1:], yerr=[lower_error, upper_error], 
+        #     fmt='none', marker=style['marker'],
+        #     capsize=5, capthick=1.5, elinewidth=1.5, markersize=8,
+        #     alpha=0.5, ecolor=style['color']
+        # )
+        # caps[0].set_visible(False)
     
     # 4. 축 레이블 및 타이틀 (가독성을 위해 폰트 굵게)
     plt.xlabel('Number of Heads ($\eta$)', fontsize=14, fontweight='bold')
@@ -84,12 +91,12 @@ def save_overlay_graph_bw(task: str, model_configs: list, save_dir: str):
     
     ax = plt.gca()
     plt.xticks(np.arange(1, 21, 1))
+    plt.ylim(0,1.1)
     # 5. 눈금 수치 및 포맷팅 설정
     # y축에 1e3 표기 대신 천 단위 콤마(예: 1,000, 2,000)를 찍어줍니다.
-    ax.yaxis.set_major_formatter(ticker.FuncFormatter(lambda x, p: format(int(x), ',')))
+    ax.yaxis.set_major_locator(ticker.MultipleLocator(0.2))
+    ax.yaxis.set_major_formatter(ticker.FormatStrFormatter('%.1f'))
     
-    # 눈금(tick)을 좀 더 촘촘하고 균일하게 분할합니다 (최대 10개 구간).
-    ax.yaxis.set_major_locator(ticker.MaxNLocator(nbins=10))
     plt.tick_params(axis='both', which='major', labelsize=12)
     
     # 6. 배경 그리드 및 테두리(Spines) 미관 개선
@@ -110,11 +117,11 @@ def save_overlay_graph_bw(task: str, model_configs: list, save_dir: str):
 
 if __name__ == '__main__':
     model_configs = [
+        "small_1b",
         "llama2_7b",
         "llama2_13b", 
         "llama2_70b", 
-        "small_1b"
     ]
     
-    for task in ["book", "code"]:
+    for task in ["book", "code", "easy", "wiki", "robot"]:
         save_overlay_graph_bw(task, model_configs, 'results/graph2')

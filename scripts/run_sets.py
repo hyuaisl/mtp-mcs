@@ -43,7 +43,7 @@ def main():
                     "configs/small_1b.json"
                 ]
     
-    for cfg_path in ["configs/easy_custom.json", "configs/medium_custom.json", "configs/robot_custom.json"]:
+    for cfg_path in ["configs/easy_custom.json", "configs/byte_custom.json", "configs/robot_custom.json"]:
         if not os.path.isabs(cfg_path):
             cfg_path = os.path.join(ROOT, cfg_path)
         with open(cfg_path) as f:
@@ -64,7 +64,7 @@ def main():
             sim_cfg.model_config = model
             for head_num in range(1, max_eta+1):
                 sim_cfg.eta = head_num
-                sim_cfg.output_dir = "results/" + sim_cfg.name + f"_{model}_in{sim_cfg.prompt_length}_out{sim_cfg.target_length}"
+                sim_cfg.output_dir = "results2/" + sim_cfg.name + f"_{model}_in{sim_cfg.prompt_length}_out{sim_cfg.target_length}"
                 runner = build_runner(sim_cfg, root_dir=ROOT)
                 print("[run]")
                 runner.run(verbose=True)

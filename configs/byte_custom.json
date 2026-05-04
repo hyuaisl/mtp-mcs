@@ -1,0 +1,21 @@
+{
+  "name": "byte",
+  "model_config": "configs/llama2_7b.json",
+  "prompt_length": 285,
+  "target_length": 100,
+  "eta": 20,
+  "acceptance": {
+    "type": "custom",
+    "a_values": [
+        0.94566975, 0.88943622, 0.83611508, 0.78595217, 0.7387954,
+        0.69446771, 0.65279965, 0.61363167, 0.57681377, 0.54220494, 0.50967265,
+        0.47909229, 0.45034675, 0.42332594, 0.39792639, 0.3740508, 0.35160776,
+        0.33051129, 0.31068061
+    ]
+  },
+  "n_trials": 100000,
+  "seed": 42,
+  "detailed_first_k": 100000,
+  "output_dir": "results/byte",
+  "use_coin_flips": true
+}
