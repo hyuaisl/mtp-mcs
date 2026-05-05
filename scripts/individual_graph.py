@@ -3,6 +3,16 @@ import glob
 import json
 import numpy as np
 import matplotlib.pyplot as plt
+import matplotlib
+
+# PGF 백엔드 설정
+matplotlib.use("pgf")
+matplotlib.rcParams.update({
+    "pgf.texsystem": "pdflatex", # 또는 xelatex
+    "font.family": "serif",      # LaTeX 기본 폰트와 맞추기 위함
+    "text.usetex": True,         # LaTeX 엔진 사용
+    "pgf.rcfonts": False,        # Matplotlib 폰트 설정 무시
+})
 
 def save_graph(model_name, tasks_dict, save_dir, filename):
     """
@@ -121,7 +131,7 @@ def save_graph(model_name, tasks_dict, save_dir, filename):
     
     # 6. 이미지 저장 및 메모리 해제
     save_path = os.path.join(save_dir, filename)
-    plt.savefig(save_path, format='eps', bbox_inches='tight')
+    plt.savefig(save_path, format='pgf', bbox_inches='tight')
     # plt.savefig(save_path, dpi=300)
     plt.close() # 모델 하나당 그래프 1개가 끝났을 때 닫기
     
@@ -147,5 +157,5 @@ if __name__ == '__main__':
             model_name=model,
             tasks_dict=tasks_info,
             save_dir='results2/graph_combined',
-            filename=f'{model}_combined_tasks.eps'
+            filename=f'{model}_combined_tasks.pgf'
         )
