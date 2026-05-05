@@ -42,13 +42,14 @@ byte = [
 ]
 
 styles = {
-        'easy' : {'color': '#888888', 'linestyle': 'solid',  'marker': '*'},
-        'byte' : {'color': '#777777', 'linestyle': '--', 'marker': 's'},  # 짙은 회색 파선 + 사각형
-        'robot' : {'color': '#222222',   'linestyle': '-',  'marker': '^'},  # 검은색 실선 + 원
-        'code' : {'color': '#444444',   'linestyle': '-',  'marker': 'o'},  # 검은색 실선 + 원
-        'book' : {'color': '#aaaaaa', 'linestyle': '-.', 'marker': 'D'},  # 중간 회색 1점 쇄선 + 삼각형
+        'easy' : {'color': '#1f77b4', 'linestyle': 'solid',  'marker': '*'},
+        'byte' : {'color': '#ff7f0e', 'linestyle': '--', 'marker': 's'},  # 짙은 회색 파선 + 사각형
+        'robot' : {'color': '#2ca02c',   'linestyle': '-',  'marker': '^'},  # 검은색 실선 + 원
+        'code' : {'color': '#d62728',   'linestyle': '-',  'marker': 'o'},  # 검은색 실선 + 원
+        'book' : {'color': "#a3378e", 'linestyle': '-.', 'marker': 'D'},  # 중간 회색 1점 쇄선 + 삼각형
 }
-probs = {'easy': easy, 'byte' : byte, 'robot' : robot, 'code': code, 'book': book}
+['#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', "#a3378e"]
+probs = {'easy': easy, 'robot' : robot, 'byte' : byte, 'code': code, 'book': book}
 # 2. 그래프 설정
 plt.figure(figsize=(10, 6)) # 그래프 크기 설정
 for key, value in probs.items():

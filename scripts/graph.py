@@ -23,7 +23,7 @@ def save_overlay_graph_bw(task: str, model_configs: list, save_dir: str):
     ]
     
     for idx, model in enumerate(model_configs):
-        data_base_dir = f'/home/son/Desktop/gits/mtp-mcs/results/{task}_configs/{model}.json_in285_out100'
+        data_base_dir = f'/home/son/Desktop/gits/mtp-mcs/results2/{task}_configs/{model}.json_in285_out100'
         file_paths = glob.glob(os.path.join(data_base_dir, "head*_aggregates.json"))
         
         if not file_paths:
@@ -70,19 +70,35 @@ def save_overlay_graph_bw(task: str, model_configs: list, save_dir: str):
             zorder=3
         )
         # 최적점 (가장 낮은 FLOPs Ratio) 찾기
-        min_idx = np.argmin(normalized_means)
+        means_arr = np.array(normalized_means)
+        stds_arr = np.array(normalized_stds)
+
+        # 2. 이제 정상적으로 같은 위치의 원소끼리 계산됨 (Upper Bound 계산)
+        upper_bound = means_arr + (3 * stds_arr)
+
+        # 3. 최적 인덱스 추출
+        min_idx = np.argmin(upper_bound)
+
+        # 4. 최적점의 X좌표와 Y좌표 (그래프에 찍을 점의 위치는 평균값 기준)
         opt_eta = etas[min_idx]
         opt_val = normalized_means[min_idx]
         
         # 최적점을 검은색으로 강조 (zorder=5를 주어 다른 선들 위로 올라오게 함)
         plt.plot(opt_eta, opt_val, marker='o', color='black', markersize=9, zorder=5)
-        # _, caps, _ = plt.errorbar(
-        #     x=etas[1:], y=normalized_means[1:], yerr=[lower_error, upper_error], 
-        #     fmt='none', marker=style['marker'],
-        #     capsize=5, capthick=1.5, elinewidth=1.5, markersize=8,
-        #     alpha=0.5, ecolor=style['color']
-        # )
-        # caps[0].set_visible(False)
+        if len(normalized_means) > 0:
+            # 리스트를 numpy 배열로 변환해야 벡터 연산(+,-)이 가능합니다.
+            means_arr = np.array(normalized_means)
+            stds_arr = np.array(normalized_stds)
+            
+            # 유저님 기존 코드처럼 위쪽(upper) 에러만 크게 주고 싶다면 아래처럼 설정합니다.
+            # (만약 위아래 대칭을 원하시면 lower_bound = means_arr - 3 * stds_arr 하시면 됩니다)
+            lower_bound = means_arr
+            upper_bound = means_arr + (3 * stds_arr) 
+            
+            plt.fill_between(
+                etas, lower_bound, upper_bound, 
+                color=style['color'], alpha=0.15, zorder=1  # alpha 값을 낮춰서 투명하게
+            )
     
     # 4. 축 레이블 및 타이틀 (가독성을 위해 폰트 굵게)
     plt.xlabel('Number of Heads ($\eta$)', fontsize=14, fontweight='bold')
@@ -123,5 +139,5 @@ if __name__ == '__main__':
         "llama2_70b", 
     ]
     
-    for task in ["book", "code", "easy", "wiki", "robot"]:
-        save_overlay_graph_bw(task, model_configs, 'results/graph2')
+    for task in ["book", "code", "easy", "byte", "robot"]:
+        save_overlay_graph_bw(task, model_configs, 'results2/per_model_graph')

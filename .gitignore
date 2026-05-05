@@ -6,6 +6,7 @@ venv/
 
 # The results of experiments (Too Large)
 results/
+results2/
 
 # vscode config
 .vscode/
