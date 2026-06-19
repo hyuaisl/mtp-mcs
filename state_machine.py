@@ -117,11 +117,6 @@ class MTPStateMachine:
             m = self.x0 + self.Y + self.eta if not is_first else self.x0
         y_before = self.Y
 
-        # FLOPs
-        do_verify = self.eta != 1 and not is_first
-        bd = self.fc.breakdown(m=m, eta=self.eta, do_verify=do_verify)
-        self.cumulative += bd["total"]
-
         # Acceptance
         if self.eta == 1:
             accepted = 1
@@ -137,6 +132,12 @@ class MTPStateMachine:
                 accepted, flips = sample_coin_flips(self.acc, self.eta, self.rng)
             phase = "predict_and_verify"
         self.Y += accepted
+        
+        # FLOPs
+        do_verify = self.eta != 1 and not is_first
+        bd = self.fc.breakdown(m=m, eta=self.eta, accepted=accepted, do_verify=do_verify)
+        self.cumulative += bd["total"]
+
 
         log = StepLog(
             step=self.step_idx,

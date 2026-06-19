@@ -40,10 +40,10 @@ def main():
     model_configs = ["configs/llama2_7b.json",
                     "configs/llama2_13b.json", 
                     "configs/llama2_70b.json", 
-                    "configs/small_1b.json"
+                    "configs/llama3_2_1b.json"
                 ]
     
-    for cfg_path in ["configs/easy_custom.json", "configs/byte_custom.json", "configs/robot_custom.json"]:
+    for cfg_path in ["configs/book_custom.json", "configs/code_custom.json", "configs/chat_custom.json", "configs/byte_custom.json", "configs/robot_custom.json"]:
         if not os.path.isabs(cfg_path):
             cfg_path = os.path.join(ROOT, cfg_path)
         with open(cfg_path) as f:

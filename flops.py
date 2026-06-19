@@ -64,8 +64,8 @@ class FlopsCounter:
     def trunk(self, m):
         return (self.L-1) * self._block(m)
 
-    def heads(self, m, eta):
-        return eta * self._block(m)
+    def heads(self, m, eta, accepted):
+        return self._block(m) + (eta-1) * self._block(m-eta+accepted)
 
     def unembedding(self, n_vectors):
         # n_vectors개의 latent 각각 rmsnorm + unembed + softmax
@@ -76,16 +76,16 @@ class FlopsCounter:
         # η개의 argmax over vocab
         return eta * (self.V - 1)
 
-    def breakdown(self, m, eta, do_verify):
+    def breakdown(self, m, eta, accepted, do_verify):
         """
         한 step의 FLOPs breakdown.
             - step 1 (do_verify=False): η개 head latent → unembedding (draft 생성)
             - step 2+ (do_verify=True): η² 개 latent → unembedding, η번 compare
         """
         tr = self.trunk(m)
-        hd = self.heads(m, eta)
+        hd = self.heads(m, eta, accepted)
         if do_verify:
-            un = self.unembedding(eta * eta)   # η개 head × η개 draft position
+            un = self.unembedding(2*eta-1)   # η개 head × η개 draft position
             cp = self.compare(eta)
         else:
             un = self.unembedding(eta)         # draft 생성용 η개 latent만

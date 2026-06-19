@@ -142,7 +142,7 @@ if __name__ == '__main__':
         "llama2_7b",
         "llama2_13b",
         "llama2_70b",
-        "small_1b"
+        "llama3_2_1b"
     ]
     
     tasks = ['book', 'code', 'byte', 'robot', 'easy']
