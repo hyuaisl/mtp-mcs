@@ -1,35 +1,49 @@
 """
-MTP State Machine.
+MTP State Machine for base-only FLOPs measurement.
 
-한 inference(prompt |x0| -> L개 토큰 생성)를 state transition의 연속으로 수행.
+This keeps the original target-length state-machine simulation, but each step
+now computes only the baseline method:
 
-== 타이밍 모델 ==
-  - step 1      : trunk + η heads + unembedding(η 개 latent)
-                  draft 생성. base prediction 1개 확정 → Y = 1.
-                  verify 없음 (이전 step의 draft가 없음).
-  - step i >= 2 : trunk + η heads + unembedding(η² 개 latent) + compare(η)
-                  이전 step의 draft를 verify. A_i ∈ {1,...,η} 만큼 Y 증가.
-  - 종료        : Y >= L.
+  - eta heads are always computed on the full input
+  - verification unembedding uses eta * eta vectors
+  - first predict-only step uses eta unembedding vectors and no compare
+
+Both No-KV-cache and KV-cache modes are supported through use_kv_cache.
 """
 
 from dataclasses import dataclass, field, asdict
 from typing import List, Dict, Any, Optional
 
 from flops import FlopsCounter
-from acceptance import sample_coin_flips
+from acceptance import sample_coin_flips, compute_pmf
+
+
+COMPONENTS = ("trunk", "heads", "unembedding", "compare", "total")
+
+
+def _zero_breakdown():
+    return {k: 0 for k in COMPONENTS}
+
+
+def _add_into(dst, src):
+    for k in COMPONENTS:
+        dst[k] += src[k]
 
 
 @dataclass
 class StepLog:
     step: int
-    phase: str                      # "predict_only" | "predict_and_verify"
+    phase: str                      # "predict_only" | "predict_and_verify" | "autoregressive"
     m: int
+    new_len: int
     Y_before: int
-    flops: Dict[str, int]
+    flops: Dict[str, int]           # base-only FLOPs for this step
+    base_method_flops: Dict[str, int]
     coin_flips: Optional[List[Dict[str, Any]]]
     accepted: int
     Y_after: int
     cumulative_flops: int
+    cumulative_base_flops: int
 
     def to_dict(self):
         return asdict(self)
@@ -42,6 +56,7 @@ class TrialResult:
     eta: int
     model_name: str
     acceptance_name: str
+    use_kv_cache: bool
 
     n_steps: int
     final_Y: int
@@ -54,9 +69,17 @@ class TrialResult:
     total_compare: int
 
     accepted_per_step: List[int]
+    phase_per_step: List[str]
     step_logs: List[StepLog] = field(default_factory=list, repr=False)
 
     def summary_dict(self):
+        bd = {
+            "trunk": self.total_trunk,
+            "heads": self.total_heads,
+            "unembedding": self.total_unembedding,
+            "compare": self.total_compare,
+            "total": self.total_flops,
+        }
         return {
             "setup": {
                 "prompt_length": self.prompt_length,
@@ -64,6 +87,8 @@ class TrialResult:
                 "eta": self.eta,
                 "model": self.model_name,
                 "acceptance": self.acceptance_name,
+                "use_kv_cache": self.use_kv_cache,
+                "method": "base_only",
             },
             "outcome": {
                 "n_steps": self.n_steps,
@@ -71,13 +96,10 @@ class TrialResult:
                 "overshoot": self.overshoot,
                 "total_flops": self.total_flops,
             },
-            "breakdown": {
-                "trunk": self.total_trunk,
-                "heads": self.total_heads,
-                "unembedding": self.total_unembedding,
-                "compare": self.total_compare,
-            },
+            "breakdown": bd,
+            "base_method_flops": bd,
             "accepted_per_step": self.accepted_per_step,
+            "phase_per_step": self.phase_per_step,
         }
 
     def full_dict(self):
@@ -87,9 +109,21 @@ class TrialResult:
 
 
 class MTPStateMachine:
-    def __init__(self, flops_counter, acceptance, prompt_length,
-                 target_length, eta, rng, record_steps=True,
-                 use_coin_flips=True, cached_pmf=None):
+    def __init__(
+        self,
+        flops_counter: FlopsCounter,
+        acceptance,
+        prompt_length,
+        target_length,
+        eta,
+        rng,
+        record_steps=True,
+        use_coin_flips=True,
+        cached_pmf=None,
+        use_kv_cache=False,
+        base_use_kv_cache=None,
+        new_use_kv_cache=None,
+    ):
         assert eta >= 1
         self.fc = flops_counter
         self.acc = acceptance
@@ -97,8 +131,19 @@ class MTPStateMachine:
         self.L = int(target_length)
         self.eta = int(eta)
         self.rng = rng
-        self.record = record_steps
+        self.record = bool(record_steps)
         self.use_coin_flips = bool(use_coin_flips)
+
+        # Compatibility: if old overrides pass base_use_kv_cache, use that.
+        if base_use_kv_cache is not None:
+            use_kv_cache = base_use_kv_cache
+        elif new_use_kv_cache is not None:
+            use_kv_cache = new_use_kv_cache
+        self.use_kv_cache = bool(use_kv_cache)
+
+        self.cached_pmf = cached_pmf
+        if self.cached_pmf is None and not self.use_coin_flips:
+            self.cached_pmf = compute_pmf(self.acc, self.eta)
 
         self.step_idx = 0
         self.Y = 0
@@ -106,49 +151,79 @@ class MTPStateMachine:
         self.done = False
         self.logs: List[StepLog] = []
 
+        self.total_bd = _zero_breakdown()
+        self.accepted_seq: List[int] = []
+        self.phase_seq: List[str] = []
+
+    def _sample_accepted(self):
+        if self.use_coin_flips:
+            return sample_coin_flips(self.acc, self.eta, self.rng)
+
+        ks = list(range(1, self.eta + 1))
+        accepted = int(self.rng.choice(ks, p=self.cached_pmf))
+        return accepted, None
+
+    def _context_length_for_step(self, is_first):
+        if self.eta == 1:
+            return self.x0 + self.Y
+
+        # Same convention as the original state-machine code:
+        # first step sees only prompt; later verification steps see prompt + Y + eta.
+        if is_first:
+            return self.x0
+        return self.x0 + self.Y + self.eta
+
     def next_step(self) -> Optional[StepLog]:
         if self.done:
             return None
+
         self.step_idx += 1
-        is_first = (self.step_idx == 1)
-        if self.eta == 1:
-            m = self.x0 + self.Y
-        else:
-            m = self.x0 + self.Y + self.eta if not is_first else self.x0
+        is_first = self.step_idx == 1
+        m = self._context_length_for_step(is_first)
+        new_len = 1 if self.eta == 1 else self.eta
         y_before = self.Y
 
-        # Acceptance
         if self.eta == 1:
             accepted = 1
             flips = None
             phase = "autoregressive"
         elif is_first:
-            # step 1: base prediction 1개 확정, verify 없음
             accepted = 0
             flips = None
             phase = "predict_only"
         else:
-            if self.use_coin_flips:
-                accepted, flips = sample_coin_flips(self.acc, self.eta, self.rng)
+            accepted, flips = self._sample_accepted()
             phase = "predict_and_verify"
-        self.Y += accepted
-        
-        # FLOPs
-        do_verify = self.eta != 1 and not is_first
-        bd = self.fc.breakdown(m=m, eta=self.eta, accepted=accepted, do_verify=do_verify)
-        self.cumulative += bd["total"]
 
+        self.Y += accepted
+
+        do_verify = self.eta == 1 or (not is_first)
+        bd = self.fc.breakdown_base(
+            total_len=m,
+            eta=self.eta,
+            do_verify=do_verify,
+            use_kv_cache=self.use_kv_cache,
+            new_len=new_len,
+        )
+
+        self.cumulative += bd["total"]
+        _add_into(self.total_bd, bd)
+        self.accepted_seq.append(accepted)
+        self.phase_seq.append(phase)
 
         log = StepLog(
             step=self.step_idx,
             phase=phase,
             m=m,
+            new_len=new_len,
             Y_before=y_before,
             flops=bd,
+            base_method_flops=bd,
             coin_flips=flips,
             accepted=accepted,
             Y_after=self.Y,
             cumulative_flops=self.cumulative,
+            cumulative_base_flops=self.cumulative,
         )
         if self.record:
             self.logs.append(log)
@@ -160,17 +235,23 @@ class MTPStateMachine:
     def run(self) -> TrialResult:
         while not self.done:
             self.next_step()
-        accepted_seq = [l.accepted for l in self.logs] if self.record else []
-        tr = sum(l.flops["trunk"] for l in self.logs) if self.record else 0
-        hd = sum(l.flops["heads"] for l in self.logs) if self.record else 0
-        un = sum(l.flops["unembedding"] for l in self.logs) if self.record else 0
-        cp = sum(l.flops["compare"] for l in self.logs) if self.record else 0
+
         return TrialResult(
-            prompt_length=self.x0, target_length=self.L, eta=self.eta,
-            model_name=self.fc.cfg.name, acceptance_name=self.acc.name,
-            n_steps=self.step_idx, final_Y=self.Y,
-            overshoot=self.Y - self.L, total_flops=self.cumulative,
-            total_trunk=tr, total_heads=hd,
-            total_unembedding=un, total_compare=cp,
-            accepted_per_step=accepted_seq, step_logs=self.logs,
+            prompt_length=self.x0,
+            target_length=self.L,
+            eta=self.eta,
+            model_name=self.fc.cfg.name,
+            acceptance_name=self.acc.name,
+            use_kv_cache=self.use_kv_cache,
+            n_steps=self.step_idx,
+            final_Y=self.Y,
+            overshoot=self.Y - self.L,
+            total_flops=self.cumulative,
+            total_trunk=self.total_bd["trunk"],
+            total_heads=self.total_bd["heads"],
+            total_unembedding=self.total_bd["unembedding"],
+            total_compare=self.total_bd["compare"],
+            accepted_per_step=list(self.accepted_seq),
+            phase_per_step=list(self.phase_seq),
+            step_logs=self.logs,
         )

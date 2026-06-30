@@ -1,10 +1,15 @@
 """
-Run a Monte-Carlo simulation.
+Run a base-only sweep over task configs, model configs, head counts, and KV modes.
+
+Default outputs:
+    results2/<task>_<model>_in<prompt>_out<target>/no_kv/headN_aggregates.json
+    results2/<task>_<model>_in<prompt>_out<target>/kv/headN_aggregates.json
 
 Usage:
-    python scripts/run_mc.py --config configs/custom.json
-    python scripts/run_mc.py --config configs/custom.json \
-                            --override eta=6 n_trials=10000
+    python scripts/run_sets.py
+    python scripts/run_sets.py --override n_trials=10000 detailed_first_k=0
+    python scripts/run_sets.py --modes no_kv
+    python scripts/run_sets.py --modes kv
 """
 
 import argparse
@@ -16,6 +21,27 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from monte_carlo import SimConfig, build_runner
+
+
+DEFAULT_MODEL_CONFIGS = [
+    "configs/llama2_7b.json",
+    "configs/llama2_13b.json",
+    "configs/llama2_70b.json",
+    "configs/llama3_2_1b.json",
+]
+
+DEFAULT_TASK_CONFIGS = [
+    "configs/book_custom.json",
+    "configs/code_custom.json",
+    "configs/chat_custom.json",
+    "configs/byte_custom.json",
+    "configs/robot_custom.json",
+]
+
+MODE_TO_USE_KV = {
+    "no_kv": False,
+    "kv": True,
+}
 
 
 def _apply_overrides(d, overrides):
@@ -30,51 +56,98 @@ def _apply_overrides(d, overrides):
         d[k] = v
 
 
+def _safe_name(path_or_name):
+    text = str(path_or_name)
+    for old, new in [
+        ("/", "__"),
+        ("\\", "__"),
+        (".", "_"),
+        (":", "_"),
+    ]:
+        text = text.replace(old, new)
+    return text
+
+
+def _load_cfg(cfg_path):
+    if not os.path.isabs(cfg_path):
+        cfg_path = os.path.join(ROOT, cfg_path)
+    with open(cfg_path, encoding="utf-8") as f:
+        return json.load(f)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    # ap.add_argument("--config", required=True)
     ap.add_argument("--override", nargs="*", default=[])
+    ap.add_argument(
+        "--modes",
+        nargs="+",
+        choices=sorted(MODE_TO_USE_KV),
+        default=["no_kv", "kv"],
+    )
+    ap.add_argument("--task-configs", nargs="*", default=DEFAULT_TASK_CONFIGS)
+    ap.add_argument("--model-configs", nargs="*", default=DEFAULT_MODEL_CONFIGS)
     args = ap.parse_args()
 
-    # cfg_path = args.config
-    model_configs = ["configs/llama2_7b.json",
-                    "configs/llama2_13b.json", 
-                    "configs/llama2_70b.json", 
-                    "configs/llama3_2_1b.json"
-                ]
-    
-    for cfg_path in ["configs/book_custom.json", "configs/code_custom.json", "configs/chat_custom.json", "configs/byte_custom.json", "configs/robot_custom.json"]:
-        if not os.path.isabs(cfg_path):
-            cfg_path = os.path.join(ROOT, cfg_path)
-        with open(cfg_path) as f:
-            cfg_dict = json.load(f)
+    for task_cfg_path in args.task_configs:
+        cfg_dict = _load_cfg(task_cfg_path)
         _apply_overrides(cfg_dict, args.override)
 
-        sim_cfg = SimConfig(**{k: cfg_dict[k]
-                                for k in SimConfig.__dataclass_fields__
-                                if k in cfg_dict})
+        base_sim_cfg = SimConfig(**{
+            k: cfg_dict[k]
+            for k in SimConfig.__dataclass_fields__
+            if k in cfg_dict
+        })
 
-        print("[config]")
-        for k, v in sim_cfg.to_dict().items():
-            print(f"  {k}: {v}")
-        print()
+        max_eta = int(base_sim_cfg.eta)
 
-        max_eta = sim_cfg.eta
-        for model in model_configs:
-            sim_cfg.model_config = model
-            for head_num in range(1, max_eta+1):
-                sim_cfg.eta = head_num
-                sim_cfg.output_dir = "results2/" + sim_cfg.name + f"_{model}_in{sim_cfg.prompt_length}_out{sim_cfg.target_length}"
-                runner = build_runner(sim_cfg, root_dir=ROOT)
-                print("[run]")
-                runner.run(verbose=True)
+        print("=" * 80)
+        print(f"[task config] {task_cfg_path}")
+        print(f"[task] {base_sim_cfg.name}")
+        print("=" * 80)
 
-                out_dir = sim_cfg.output_dir
-                if not os.path.isabs(out_dir):
-                    out_dir = os.path.join(ROOT, out_dir)
-                print(f"\n[save] {out_dir}")
-                runner.save(out_dir, head_num)
-            print("\n[done]")
+        for model in args.model_configs:
+            for mode in args.modes:
+                use_kv = MODE_TO_USE_KV[mode]
+
+                for head_num in range(1, max_eta + 1):
+                    local = base_sim_cfg.to_dict()
+                    local["model_config"] = model
+                    local["eta"] = head_num
+                    local["use_kv_cache"] = use_kv
+                    local["base_use_kv_cache"] = None
+                    local["new_use_kv_cache"] = None
+
+                    model_name = _safe_name(model)
+                    local["output_dir"] = os.path.join(
+                        "results2",
+                        f"{base_sim_cfg.name}_{model_name}_in{base_sim_cfg.prompt_length}_out{base_sim_cfg.target_length}",
+                        mode,
+                    )
+
+                    sim_cfg = SimConfig(**{
+                        k: local[k]
+                        for k in SimConfig.__dataclass_fields__
+                        if k in local
+                    })
+
+                    print(
+                        f"[run] task={sim_cfg.name} model={model} "
+                        f"mode={mode} eta={head_num} method=base_only"
+                    )
+
+                    runner = build_runner(sim_cfg, root_dir=ROOT)
+                    runner.run(verbose=True)
+
+                    out_dir = sim_cfg.output_dir
+                    if not os.path.isabs(out_dir):
+                        out_dir = os.path.join(ROOT, out_dir)
+
+                    print(f"[save] {out_dir}")
+                    runner.save(out_dir, eta=head_num)
+                    print()
+
+    print("[done]")
+
 
 if __name__ == "__main__":
     main()
