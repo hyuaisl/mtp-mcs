@@ -15,7 +15,7 @@ from dataclasses import dataclass, field, asdict
 from typing import List, Dict, Any, Optional
 
 from flops import FlopsCounter
-from acceptance import sample_coin_flips, compute_pmf
+from acceptance import sample_coin_flips
 
 
 COMPONENTS = ("trunk", "heads", "unembedding", "compare", "total")
@@ -117,9 +117,7 @@ class MTPStateMachine:
         target_length,
         eta,
         rng,
-        record_steps=True,
         use_coin_flips=True,
-        cached_pmf=None,
         use_kv_cache=False,
         base_use_kv_cache=None,
         new_use_kv_cache=None,
@@ -131,7 +129,6 @@ class MTPStateMachine:
         self.L = int(target_length)
         self.eta = int(eta)
         self.rng = rng
-        self.record = bool(record_steps)
         self.use_coin_flips = bool(use_coin_flips)
 
         # Compatibility: if old overrides pass base_use_kv_cache, use that.
@@ -140,10 +137,6 @@ class MTPStateMachine:
         elif new_use_kv_cache is not None:
             use_kv_cache = new_use_kv_cache
         self.use_kv_cache = bool(use_kv_cache)
-
-        self.cached_pmf = cached_pmf
-        if self.cached_pmf is None and not self.use_coin_flips:
-            self.cached_pmf = compute_pmf(self.acc, self.eta)
 
         self.step_idx = 0
         self.Y = 0
@@ -156,17 +149,10 @@ class MTPStateMachine:
         self.phase_seq: List[str] = []
 
     def _sample_accepted(self):
-        if self.use_coin_flips:
-            return sample_coin_flips(self.acc, self.eta, self.rng)
+        return sample_coin_flips(self.acc, self.eta, self.rng)
 
-        ks = list(range(1, self.eta + 1))
-        accepted = int(self.rng.choice(ks, p=self.cached_pmf))
-        return accepted, None
-
+       
     def _context_length_for_step(self, is_first):
-        if self.eta == 1:
-            return self.x0 + self.Y
-
         # Same convention as the original state-machine code:
         # first step sees only prompt; later verification steps see prompt + Y + eta.
         if is_first:
@@ -180,14 +166,10 @@ class MTPStateMachine:
         self.step_idx += 1
         is_first = self.step_idx == 1
         m = self._context_length_for_step(is_first)
-        new_len = 1 if self.eta == 1 else self.eta
+        new_len = self.eta 
         y_before = self.Y
 
-        if self.eta == 1:
-            accepted = 1
-            flips = None
-            phase = "autoregressive"
-        elif is_first:
+        if is_first:
             accepted = 0
             flips = None
             phase = "predict_only"
@@ -196,8 +178,8 @@ class MTPStateMachine:
             phase = "predict_and_verify"
 
         self.Y += accepted
+        do_verify = not is_first
 
-        do_verify = self.eta == 1 or (not is_first)
         bd = self.fc.breakdown_base(
             total_len=m,
             eta=self.eta,
@@ -225,9 +207,7 @@ class MTPStateMachine:
             cumulative_flops=self.cumulative,
             cumulative_base_flops=self.cumulative,
         )
-        if self.record:
-            self.logs.append(log)
-
+        
         if self.Y >= self.L:
             self.done = True
         return log

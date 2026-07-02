@@ -46,12 +46,6 @@ class ModelConfig:
         with open(path, encoding="utf-8") as f:
             d = json.load(f)
 
-        if "num_attention_heads" not in d:
-            for alias in ("n_head", "num_heads", "attention_heads"):
-                if alias in d:
-                    d["num_attention_heads"] = d[alias]
-                    break
-
         kwargs = {
             k: d[k]
             for k in cls.__dataclass_fields__
@@ -59,25 +53,7 @@ class ModelConfig:
         }
         cfg = cls(**kwargs)
 
-        if cfg.num_attention_heads is None:
-            cfg.num_attention_heads = cls._infer_num_heads(cfg.hidden_size)
-
         return cfg
-
-    @staticmethod
-    def _infer_num_heads(hidden_size: int) -> int:
-        for head_dim in (128, 64, 80, 96, 112, 160, 256):
-            if hidden_size % head_dim == 0:
-                return max(1, hidden_size // head_dim)
-        return 1
-
-    def approx_params(self):
-        H = self.hidden_size
-        I = self.intermediate_size
-        V = self.vocab_size
-        L = self.layers
-        return L * (4 * H * H + 3 * H * I) + V * H
-
 
 class FlopsCounter:
     def __init__(self, cfg: ModelConfig):
@@ -87,7 +63,7 @@ class FlopsCounter:
         self.I = cfg.intermediate_size
         self.KV = cfg.kv_head_size
         self.L = cfg.layers
-        self.num_heads = int(cfg.num_attention_heads or 1)
+        self.num_heads = cfg.num_attention_heads
 
     # ------------------------------------------------------------
     # Transformer block
@@ -116,11 +92,7 @@ class FlopsCounter:
         rmsnorm = (4 * H + 2) * new_len
         qkv = new_len * (H + 2 * KV) * (2 * H - 1)
         rope = 3 * (H + KV) * new_len
-        attn = (
-            2 * new_len * total_len * H
-            + new_len * head_size * num_heads * (2 * total_len - 1)
-            + num_heads * new_len * (5 * total_len - 2)
-        )
+        attn = ((4*total_len-1)*H + num_heads*(5*total_len-2))*new_len 
         oproj = new_len * (2 * H - 1) * H
         res1 = new_len * H
 
@@ -194,8 +166,6 @@ class FlopsCounter:
     def compare(self, eta):
         """Greedy verification compare. Head1 is fixed, so compare eta-1 slots."""
         eta = int(eta)
-        if eta <= 1:
-            return 0
         return (eta - 1) * (self.V - 1)
 
     # ------------------------------------------------------------
@@ -213,22 +183,32 @@ class FlopsCounter:
         eta = int(eta)
         if new_len is None:
             new_len = eta
-
-        tr = self.trunk(
-            total_len=total_len,
-            use_kv_cache=use_kv_cache,
-            new_len=new_len,
-        )
-        hd = self.heads_base(
-            total_len=total_len,
-            eta=eta,
-            use_kv_cache=use_kv_cache,
-        )
-
+        
         if do_verify:
-            un = self.unembedding(eta * eta)
+            tr = self.trunk(
+                total_len=total_len,
+                use_kv_cache=use_kv_cache,
+                new_len=new_len,
+            )
+            hd = self.heads_base(
+                total_len=total_len,
+                eta=eta,
+                use_kv_cache=use_kv_cache,
+            )
+            un = self.unembedding(eta*eta)
             cp = self.compare(eta)
         else:
+            # In this case, the FLOPs is same when we don't use kv_cacke
+            tr = self.trunk(
+                total_len=total_len,
+                use_kv_cache=False,
+                new_len=new_len,
+            )
+            hd = self.heads_base(
+                total_len=total_len,
+                eta=eta,
+                use_kv_cache=False,
+            )
             # First predict-only draft generation: eta draft logits only.
             un = self.unembedding(eta)
             cp = 0
@@ -241,7 +221,7 @@ class FlopsCounter:
             "total": tr + hd + un + cp,
         }
 
-    # Backward-compatible alias used by older state_machine code.
+    # not use this function
     def breakdown(self, m, eta, accepted=None, do_verify=True, use_kv_cache=False):
         return self.breakdown_base(
             total_len=m,

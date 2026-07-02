@@ -1,21 +1,25 @@
 #!/usr/bin/env python3
 """
-Recreate the publication-style PGF graph:
-  - left panel  : Llama2-7B
-  - right panel : Llama2-70B
-  - lines       : Book / Code / Byte / Robot / Chat
-  - y-axis      : J(eta) / J(1)
+Generate publication-style PGF graphs for Monte-Carlo aggregate results.
 
-Expected input layout:
-  {data_root}/{task}_configs/{model}.json_in285_out100/head*_aggregates.json
+Expected input layout used by this script:
+  {data_root}/{task}/configs__{model}{run_suffix}/{kv_mode}/head*_aggregates.json
 
 Example:
-  python individual_graph_pgf.py \
-      --data-root /home/son/Desktop/gits/mtp-mcs/results2 \
-      --out-dir results2/graph_combined
+  python individual_graph_fixed.py \
+      --data-root /home/son/Desktop/gits/mtp-mcs/results \
+      --out-dir results/graph_combined \
+      --kv-mode kv
 
-This writes:
-  results2/graph_combined/llama2_7b_70b_combined_tasks.pgf
+This writes, by default:
+  results/graph_combined/{model1}_{model2}_combined_tasks_{kv_mode}.pgf
+
+Notes:
+  - The plotted line is mean total FLOPs normalized by the eta=1 mean.
+  - The shaded region is mean to mean + 3 std, also normalized by eta=1 mean.
+  - The optimum guide line can be selected by either mean or risk-aware upper
+    cost using --opt-metric {mean,risk}.  The default is risk, matching the
+    previous script's behavior.
 """
 
 from __future__ import annotations
@@ -23,10 +27,9 @@ from __future__ import annotations
 import argparse
 import glob
 import json
-import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Sequence
+from typing import Sequence
 
 import matplotlib
 
@@ -34,7 +37,6 @@ import matplotlib
 matplotlib.use("pgf")
 
 matplotlib.rcParams.update({
-    # PGF / LaTeX settings used by the reference PGF file.
     "pgf.texsystem": "pdflatex",
     "text.usetex": True,
     "font.family": "serif",
@@ -49,7 +51,6 @@ matplotlib.rcParams.update({
         \usepackage{newtxtext}
         \usepackage{newtxmath}
     """,
-    # Reference-style line and axis widths.
     "lines.linewidth": 1.8,
     "axes.linewidth": 0.8,
     "xtick.major.width": 0.8,
@@ -70,7 +71,7 @@ class SeriesStyle:
     fill_alpha: float = 0.25
 
 
-# Plot order is bottom-to-top for the legend.  The legend itself is reversed,
+# Plot order is bottom-to-top for the legend. The legend itself is reversed,
 # so it appears as Chat / Robot / Byte / Code / Book like the reference PGF.
 TASK_STYLES: dict[str, SeriesStyle] = {
     "book": SeriesStyle(
@@ -112,8 +113,8 @@ TASK_STYLES: dict[str, SeriesStyle] = {
 
 TASK_ORDER: tuple[str, ...] = ("book", "code", "byte", "robot", "chat")
 
-# If your old experiments stored Chat data under easy_configs, leave this on.
-# The output label remains "Chat" to match the reference PGF.
+# If older experiments stored Chat data under easy, leave this on.
+# The output label remains "Chat" to match the reference graph.
 TASK_FALLBACKS: dict[str, tuple[str, ...]] = {
     "chat": ("easy",),
 }
@@ -134,21 +135,33 @@ def _candidate_task_names(task: str, use_fallback: bool = True) -> list[str]:
         names.extend(TASK_FALLBACKS.get(task, ()))
     return names
 
+
+def _experiment_dir(
+    data_root: Path,
+    task_name: str,
+    model: str,
+    run_suffix: str,
+    kv_mode: str,
+) -> Path:
+    return data_root / task_name / f"configs__{model}{run_suffix}" / kv_mode
+
+
 def _aggregate_paths(
     data_root: Path,
     task: str,
     model: str,
     run_suffix: str,
-    kv_mode: str = "no_kv",
+    kv_mode: str = "kv",
     use_fallback: bool = True,
 ) -> tuple[str, list[str]]:
     """Return the task folder actually used and sorted aggregate paths."""
     for task_name in _candidate_task_names(task, use_fallback=use_fallback):
-        data_dir = (
-            data_root
-            / f"{task_name}_configs"
-            / f"{task_name}_configs__{model}{run_suffix}"
-            / kv_mode
+        data_dir = _experiment_dir(
+            data_root=data_root,
+            task_name=task_name,
+            model=model,
+            run_suffix=run_suffix,
+            kv_mode=kv_mode,
         )
 
         patterns = [
@@ -157,7 +170,7 @@ def _aggregate_paths(
             data_dir / "head*" / "aggregates.json",
         ]
 
-        paths = []
+        paths: list[str] = []
         for pat in patterns:
             paths.extend(glob.glob(str(pat)))
 
@@ -167,12 +180,36 @@ def _aggregate_paths(
 
     return task, []
 
+
+def _normalization_baseline(
+    by_eta: dict[int, tuple[float, float]],
+    etas: np.ndarray,
+    means: np.ndarray,
+    model: str,
+    used_task: str,
+) -> float:
+    if 1 in by_eta:
+        baseline = by_eta[1][0]
+    else:
+        baseline = float(means[0])
+        print(
+            f"[warn] eta=1 baseline missing for {model}/{used_task}; "
+            f"using eta={int(etas[0])} as J(1)."
+        )
+
+    if baseline == 0:
+        raise ZeroDivisionError(
+            f"Baseline FLOPs is zero for task={used_task}, model={model}"
+        )
+    return baseline
+
+
 def load_normalized_points(
     data_root: Path,
     task: str,
     model: str,
     run_suffix: str = "_json_in285_out100",
-    kv_mode: str = "no_kv",
+    kv_mode: str = "kv",
     use_fallback: bool = True,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Load eta, mean/J(1), std/J(1) for one task/model pair."""
@@ -181,25 +218,31 @@ def load_normalized_points(
         task=task,
         model=model,
         run_suffix=run_suffix,
-        kv_mode = kv_mode,
+        kv_mode=kv_mode,
         use_fallback=use_fallback,
     )
     if not paths:
         tried = ", ".join(
             str(
-                data_root
-                / f"{t}_configs"
-                / f"{t}_configs__{model}{run_suffix}"
-                / kv_mode
+                _experiment_dir(
+                    data_root=data_root,
+                    task_name=t,
+                    model=model,
+                    run_suffix=run_suffix,
+                    kv_mode=kv_mode,
+                )
             )
             for t in _candidate_task_names(task, use_fallback=use_fallback)
         )
-        raise FileNotFoundError(f"No aggregates for task={task}, model={model}. Tried: {tried}")
+        raise FileNotFoundError(
+            f"No aggregates for task={task}, model={model}, kv_mode={kv_mode}. Tried: {tried}"
+        )
 
     points: list[tuple[int, float, float]] = []
     for path in paths:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
+
         eta = int(data["setup"]["eta"])
         mean = float(data["total_flops"]["mean"])
         std = float(data["total_flops"].get("std", 0.0))
@@ -214,16 +257,40 @@ def load_normalized_points(
     means = np.array([by_eta[e][0] for e in etas], dtype=float)
     stds = np.array([by_eta[e][1] for e in etas], dtype=float)
 
-    if 1 in by_eta:
-        baseline = by_eta[1][0]
-    else:
-        baseline = means[0]
-        print(f"[warn] eta=1 baseline missing for {model}/{used_task}; using eta={etas[0]} as J(1).")
-
-    if baseline == 0:
-        raise ZeroDivisionError(f"Baseline FLOPs is zero for task={used_task}, model={model}")
+    baseline = _normalization_baseline(
+        by_eta=by_eta,
+        etas=etas,
+        means=means,
+        model=model,
+        used_task=used_task,
+    )
 
     return etas, means / baseline, stds / baseline
+
+
+def _choose_optimum_index(
+    ratio_mean: np.ndarray,
+    ratio_std: np.ndarray,
+    opt_metric: str,
+) -> int:
+    if opt_metric == "mean":
+        return int(np.argmin(ratio_mean))
+    if opt_metric == "risk":
+        return int(np.argmin(ratio_mean + 3.0 * ratio_std))
+    raise ValueError(f"Unknown opt_metric={opt_metric!r}; expected 'mean' or 'risk'.")
+
+
+def _format_axis_y_limits(kv_mode: str, ymax: float) -> tuple[float, float, float]:
+    """Return y_min, y_max, tick_step."""
+    if kv_mode == "kv":
+        # KV-cache normalized curves can exceed the no_kv 0--1.2 range.
+        y_top = float(np.ceil((ymax * 1.08) / 0.2) * 0.2)
+        y_top = max(1.2, y_top)
+        tick_step = 0.2 if y_top <= 2.0 else 0.5
+        return 0.0, y_top, tick_step
+
+    # Keep the original publication-style no_kv range.
+    return 0.0, 1.2, 0.2
 
 
 def plot_model_tasks(
@@ -231,15 +298,17 @@ def plot_model_tasks(
     data_root: Path,
     model: str,
     run_suffix: str = "_json_in285_out100",
-    kv_mode: str = "no_kv",
+    kv_mode: str = "kv",
     tasks: Sequence[str] = TASK_ORDER,
     use_fallback: bool = True,
-) -> None:
-    """Draw all task curves for one model on a given axis.
+    opt_metric: str = "risk",
+) -> float:
+    """Draw all task curves for one model and return the local required y max.
 
-    no_kv mode intentionally keeps the original fixed y-axis, because that
-    layout matches the publication-style graph.  kv mode can exceed 1.2,
-    so only kv mode uses an adaptive y-axis to avoid clipped curves.
+    This function intentionally does not call ax.set_ylim(). For multi-panel
+    plots with sharey=True, the caller must apply one global y-limit after all
+    panels have been drawn. Otherwise, the last panel can accidentally shrink
+    the y-axis and clip earlier panels.
     """
     local_ymax = 1.2
 
@@ -259,17 +328,19 @@ def plot_model_tasks(
             continue
 
         upper = ratio_mean + 3.0 * ratio_std
-        if kv_mode == "kv":
-            # In KV-cache FLOPs, J(eta)/J(1) can exceed the no_kv plot range.
-            # Track both the mean and the +3std upper band so nothing is clipped.
-            local_ymax = max(
-                local_ymax,
-                float(np.max(ratio_mean)),
-                float(np.max(upper)),
-            )
+        local_ymax = max(
+            local_ymax,
+            float(np.max(ratio_mean)),
+            float(np.max(upper)),
+        )
 
-        opt_idx = int(np.argmin(upper))
+        opt_idx = _choose_optimum_index(
+            ratio_mean=ratio_mean,
+            ratio_std=ratio_std,
+            opt_metric=opt_metric,
+        )
         opt_eta = int(etas[opt_idx])
+        # Keep the marker on the plotted mean curve even when opt_metric="risk".
         opt_val = float(ratio_mean[opt_idx])
 
         ax.fill_between(
@@ -294,7 +365,7 @@ def plot_model_tasks(
             zorder=3,
         )
 
-        # Reference PGF uses vertical guide lines and hollow black optimum markers.
+        # Vertical guide line and hollow black optimum marker.
         ax.vlines(opt_eta, 0.0, opt_val, color="black", linewidth=1.0, zorder=4)
         ax.plot(
             opt_eta,
@@ -309,19 +380,6 @@ def plot_model_tasks(
         )
 
     ax.set_xlim(0.1, 20.9)
-
-    if kv_mode == "kv":
-        # Only KV-cache plots use dynamic y-limits.  no_kv keeps the original
-        # fixed 0--1.2 range for visual consistency with the previous figure.
-        y_top = float(np.ceil((local_ymax * 1.08) / 0.2) * 0.2)
-        y_top = max(1.2, y_top)
-        ax.set_ylim(0.0, y_top)
-        tick_step = 0.2 if y_top <= 2.0 else 0.5
-        ax.set_yticks(np.arange(0.0, y_top + 1e-9, tick_step))
-    else:
-        ax.set_ylim(0.0, 1.2)
-        ax.set_yticks(np.arange(0.0, 1.01, 0.2))
-
     ax.set_xticks(np.arange(1, 21, 1))
     ax.yaxis.set_major_formatter(ticker.FormatStrFormatter("%.1f"))
     ax.grid(True, linestyle="--", color="#b0b0b0", alpha=0.6, linewidth=0.8)
@@ -343,6 +401,8 @@ def plot_model_tasks(
             labelspacing=0.25,
         )
         legend.get_frame().set_linewidth(1.0)
+
+    return local_ymax
 
 
 def add_model_box(ax: plt.Axes, model: str) -> None:
@@ -367,15 +427,26 @@ def add_model_box(ax: plt.Axes, model: str) -> None:
     )
 
 
+def apply_global_y_axis(axes: Sequence[plt.Axes], kv_mode: str, local_ymaxes: Sequence[float]) -> None:
+    """Apply one shared y-axis range to every panel."""
+    global_ymax = max(local_ymaxes) if local_ymaxes else 1.2
+    y_min, y_top, tick_step = _format_axis_y_limits(kv_mode=kv_mode, ymax=global_ymax)
+
+    for ax in axes:
+        ax.set_ylim(y_min, y_top)
+        ax.set_yticks(np.arange(y_min, y_top + 1e-9, tick_step))
+
+
 def save_combined_model_graph(
     data_root: str | Path,
     models: Sequence[str],
     save_dir: str | Path,
     filename: str | None = None,
     run_suffix: str = "_json_in285_out100",
-    kv_mode: str = "no_kv",
+    kv_mode: str = "kv",
     tasks: Sequence[str] = TASK_ORDER,
     use_fallback: bool = True,
+    opt_metric: str = "risk",
 ) -> Path:
     """Save one PGF containing one panel per model."""
     data_root = Path(data_root)
@@ -386,19 +457,18 @@ def save_combined_model_graph(
         raise ValueError("At least one model is required.")
 
     if filename is None:
-        filename = f"{'_'.join(models)}_combined_tasks.pgf"
+        filename = f"{'_'.join(models)}_combined_tasks_{kv_mode}.pgf"
     if not filename.endswith(".pgf"):
         filename += ".pgf"
 
     ncols = len(models)
-    # Reference for two panels: figsize=(14, 4), shared y-axis, narrow inter-panel gap.
     fig_width = 7.0 * ncols
-    fig, axes = plt.subplots(1, ncols, figsize=(fig_width, 4.0), sharey=True)
-    if ncols == 1:
-        axes = np.array([axes])
+    fig, axes_obj = plt.subplots(1, ncols, figsize=(fig_width, 4.0), sharey=True)
+    axes = np.array([axes_obj]) if ncols == 1 else np.asarray(axes_obj)
 
+    local_ymaxes: list[float] = []
     for ax, model in zip(axes, models):
-        plot_model_tasks(
+        local_ymax = plot_model_tasks(
             ax=ax,
             data_root=data_root,
             model=model,
@@ -406,12 +476,14 @@ def save_combined_model_graph(
             kv_mode=kv_mode,
             tasks=tasks,
             use_fallback=use_fallback,
+            opt_metric=opt_metric,
         )
+        local_ymaxes.append(local_ymax)
         add_model_box(ax, model)
 
+    apply_global_y_axis(axes=axes, kv_mode=kv_mode, local_ymaxes=local_ymaxes)
     axes[0].set_ylabel(r"$\boldsymbol{J(\eta)\,/\,J(1)}$")
 
-    # Tuned to match the uploaded two-panel PGF layout.
     fig.subplots_adjust(
         left=0.055,
         right=0.995,
@@ -431,12 +503,12 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Generate combined task PGF graphs.")
     parser.add_argument(
         "--data-root",
-        default="/home/son/Desktop/gits/mtp-mcs/results2",
-        help="Root directory that contains {task}_configs folders.",
+        default="/home/son/Desktop/gits/mtp-mcs/results",
+        help="Root directory that contains task experiment folders.",
     )
     parser.add_argument(
         "--out-dir",
-        default="results2/graph_combined",
+        default="results/graph_combined",
         help="Directory where PGF files will be written.",
     )
     parser.add_argument(
@@ -448,17 +520,20 @@ def parse_args() -> argparse.Namespace:
         "--models",
         nargs="+",
         default=["llama2_7b", "llama2_70b"],
-        help="Model keys to plot. Default exactly recreates llama2_7b_70b_combined_tasks.pgf.",
+        help="Model keys to plot.",
     )
     parser.add_argument(
         "--filename",
-        default="llama2_7b_70b_combined_tasks.pgf",
-        help="Output PGF filename.",
+        default=None,
+        help=(
+            "Output PGF filename. If omitted, the filename includes the selected "
+            "kv_mode to avoid overwriting kv/no_kv figures."
+        ),
     )
     parser.add_argument(
         "--no-easy-fallback",
         action="store_true",
-        help="Disable fallback from chat_configs to easy_configs.",
+        help="Disable fallback from chat to easy.",
     )
     parser.add_argument(
         "--all-single",
@@ -467,9 +542,18 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--kv-mode",
-        default="no_kv",
+        default="kv",
         choices=["no_kv", "kv"],
         help="Subdirectory containing aggregate files, e.g., no_kv or kv.",
+    )
+    parser.add_argument(
+        "--opt-metric",
+        default="risk",
+        choices=["mean", "risk"],
+        help=(
+            "Metric used to choose the vertical optimum guide line. "
+            "mean = argmin mean; risk = argmin(mean + 3 std)."
+        ),
     )
     return parser.parse_args()
 
@@ -484,6 +568,7 @@ def main() -> None:
         run_suffix=args.run_suffix,
         kv_mode=args.kv_mode,
         use_fallback=not args.no_easy_fallback,
+        opt_metric=args.opt_metric,
     )
 
     if args.all_single:
@@ -492,10 +577,11 @@ def main() -> None:
                 data_root=args.data_root,
                 models=[model],
                 save_dir=args.out_dir,
-                filename=f"{model}_combined_tasks.pgf",
+                filename=f"{model}_combined_tasks_{args.kv_mode}.pgf",
                 run_suffix=args.run_suffix,
                 kv_mode=args.kv_mode,
                 use_fallback=not args.no_easy_fallback,
+                opt_metric=args.opt_metric,
             )
 
 

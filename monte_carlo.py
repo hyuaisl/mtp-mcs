@@ -33,7 +33,6 @@ class SimConfig:
     acceptance: Dict[str, Any]
     n_trials: int
     seed: int
-    detailed_first_k: int
     output_dir: str
     use_coin_flips: bool = True
 
@@ -67,7 +66,6 @@ class MonteCarloRunner:
         self.cfg = sim_cfg
 
         self.summaries = []
-        self.detailed = []
         self.elapsed = 0.0
 
     def run(self, verbose=True):
@@ -76,7 +74,6 @@ class MonteCarloRunner:
         report_every = max(1, self.cfg.n_trials // 10)
 
         for i in range(self.cfg.n_trials):
-            record = i < self.cfg.detailed_first_k
             sm = MTPStateMachine(
                 flops_counter=self.fc,
                 acceptance=self.acc,
@@ -84,14 +81,11 @@ class MonteCarloRunner:
                 target_length=self.cfg.target_length,
                 eta=self.cfg.eta,
                 rng=rng,
-                record_steps=record,
                 use_coin_flips=self.cfg.use_coin_flips,
                 use_kv_cache=self.cfg.use_kv_cache,
             )
             result = sm.run()
             self.summaries.append(result.summary_dict())
-            if record:
-                self.detailed.append(result.full_dict())
 
             if verbose and ((i + 1) % report_every == 0 or i + 1 == self.cfg.n_trials):
                 print(f"  [{i + 1}/{self.cfg.n_trials}] trials done")
@@ -159,10 +153,6 @@ class MonteCarloRunner:
             else np.array([0], dtype=np.int64)
         )
 
-        from acceptance import theoretical_moments, compute_pmf
-        th = theoretical_moments(self.acc, self.cfg.eta)
-        th_pmf = compute_pmf(self.acc, self.cfg.eta)
-
         emp_hist = np.array([
             int((accepted_verified == k).sum())
             for k in range(1, self.cfg.eta + 1)
@@ -220,11 +210,6 @@ class MonteCarloRunner:
                     int(k): float(emp_pmf[k - 1])
                     for k in range(1, self.cfg.eta + 1)
                 },
-                "theoretical_pmf": {
-                    int(k): float(th_pmf[k - 1])
-                    for k in range(1, self.cfg.eta + 1)
-                },
-                "theoretical_moments": th,
             },
         }
 
@@ -235,17 +220,6 @@ class MonteCarloRunner:
 
         with open(os.path.join(output_dir, f"{prefix}config.json"), "w", encoding="utf-8") as f:
             json.dump(self.cfg.to_dict(), f, indent=2, ensure_ascii=False)
-
-        with open(os.path.join(output_dir, f"{prefix}summary.jsonl"), "w", encoding="utf-8") as f:
-            for s in self.summaries:
-                f.write(json.dumps(s, separators=(",", ":"), ensure_ascii=False) + "\n")
-
-        if self.detailed:
-            with open(os.path.join(output_dir, f"{prefix}detailed_sample.json"), "w", encoding="utf-8") as f:
-                json.dump({
-                    "note": f"first {len(self.detailed)} trials with full step-by-step logs",
-                    "trials": self.detailed,
-                }, f, indent=2, ensure_ascii=False)
 
         with open(os.path.join(output_dir, f"{prefix}aggregates.json"), "w", encoding="utf-8") as f:
             json.dump(self.aggregates(), f, indent=2, ensure_ascii=False)

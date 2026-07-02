@@ -2,12 +2,12 @@
 Run a base-only sweep over task configs, model configs, head counts, and KV modes.
 
 Default outputs:
-    results2/<task>_<model>_in<prompt>_out<target>/no_kv/headN_aggregates.json
-    results2/<task>_<model>_in<prompt>_out<target>/kv/headN_aggregates.json
+    results/<task>/<model>_in<prompt>_out<target>/no_kv/headN_aggregates.json
+    results/<task>/<model>_in<prompt>_out<target>/kv/headN_aggregates.json
 
 Usage:
     python scripts/run_sets.py
-    python scripts/run_sets.py --override n_trials=10000 detailed_first_k=0
+    python scripts/run_sets.py --override n_trials=10000 
     python scripts/run_sets.py --modes no_kv
     python scripts/run_sets.py --modes kv
 """
@@ -120,7 +120,7 @@ def main():
                     model_name = _safe_name(model)
                     local["output_dir"] = os.path.join(
                         "results2",
-                        f"{base_sim_cfg.name}_{model_name}_in{base_sim_cfg.prompt_length}_out{base_sim_cfg.target_length}",
+                        f"{base_sim_cfg.name}", f"{model_name}_in{base_sim_cfg.prompt_length}_out{base_sim_cfg.target_length}",
                         mode,
                     )
 

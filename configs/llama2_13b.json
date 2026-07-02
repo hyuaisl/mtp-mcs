@@ -4,5 +4,6 @@
   "hidden_size": 5120,
   "intermediate_size": 13824,
   "kv_head_size": 5120,
-  "layers": 40
+  "layers": 40,
+  "num_attention_heads": 40
 }
