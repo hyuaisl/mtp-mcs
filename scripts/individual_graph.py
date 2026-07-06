@@ -111,7 +111,7 @@ TASK_STYLES: dict[str, SeriesStyle] = {
     ),
 }
 
-TASK_ORDER: tuple[str, ...] = ("book", "code", "byte", "robot", "chat")
+TASK_ORDER: tuple[str, ...] = ("book", "code", "robot", "byte", "chat")
 
 # If older experiments stored Chat data under easy, leave this on.
 # The output label remains "Chat" to match the reference graph.
@@ -483,6 +483,12 @@ def save_combined_model_graph(
 
     apply_global_y_axis(axes=axes, kv_mode=kv_mode, local_ymaxes=local_ymaxes)
     axes[0].set_ylabel(r"$\boldsymbol{J(\eta)\,/\,J(1)}$")
+
+    # With sharey=True, non-leftmost panels still keep left-side y tick marks.
+    # Hide them so ticks from the right panel do not protrude into the gap.
+    for ax in axes[1:]:
+        ax.tick_params(axis="y", which="both", left=False, right=False, labelleft=False)
+        ax.yaxis.offsetText.set_visible(False)
 
     fig.subplots_adjust(
         left=0.055,
