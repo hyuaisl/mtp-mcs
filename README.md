@@ -1,203 +1,213 @@
 # MTP Monte Carlo Simulator
 
-Multi-Token Prediction(MTP) inference의 FLOPs 분포를 측정하기 위한
-몬테카를로 시뮬레이터. 한 번의 inference(프롬프트 → `L`개 토큰 생성)를
-state machine으로 수행하면서 매 step의 세부 로그를 JSON으로 남기고,
-10만 번 이상 반복해서 통계와 그래프를 낸다.
+This repository contains a Monte Carlo simulator for estimating the FLOPs cost of
+Multi-Token Prediction (MTP) inference.
+
+The current experiment focuses on the **baseline MTP execution model without KV
+cache**. It simulates how many tokens are accepted at each MTP step and measures
+the total FLOPs required to generate a fixed number of output tokens.
 
 ---
 
-## 구조
+## Experiment Overview
 
-```
-mtp-mc/
-├── flops.py            # 한 forward pass의 FLOPs를 4가지로 분해해서 리턴
-├── acceptance.py       # verification 단계의 coin flip 확률 모델
-├── state_machine.py    # 한 inference를 next_step() 전이로 수행 (핵심)
-├── monte_carlo.py      # state machine을 n_trials번 돌리고 JSON 저장
-├── configs/
-│   ├── llama2_7b.json        # 모델 구조 (vocab_size, hidden_size, ...)
-│   ├── llama2_13b.json
-│   ├── llama2_70b.json
-│   ├── small_1b.json
-│   └── custom.json         # simulation config (어떤 모델/η/L/p로 돌릴지)
-└── scripts/
-    └── run_mc.py        # CLI: config 받아 MC 돌리고 결과 저장
-```
+The experiment answers the following question:
 
-모델 config와 simulation config가 분리돼 있어서, 하나의 모델을 여러 시나리오로
-돌리거나, 여러 모델을 같은 시나리오로 돌리는 게 쉽다.
+> Given a model configuration, task-specific survival probabilities, and the
+> number of MTP heads `eta`, how many FLOPs are required to generate the target
+> output length?
+
+The simulator does not run an actual language model. Instead, it uses analytical
+FLOPs formulas and Monte Carlo sampling of acceptance probabilities.
 
 ---
 
-## 타이밍 모델
+## Main Components
 
-한 step에서 실행되는 연산:
-
-| step    | phase                 | trunk | heads | unembedding        | compare | coin flip |
-|---------|-----------------------|:-----:|:-----:|:------------------:|:-------:|:---------:|
-| 1       | `predict_only`        | ✓     | ✓     | η개 latent (draft) |         |           |
-| 2, 3, …  | `predict_and_verify`  | ✓     | ✓     | η² 개 latent       | ✓       | ✓         |
-
-- **Step 1**: 아직 검증할 대상이 없으므로 prediction만. 다만 draft 토큰을
-  실제로 얻으려면 η개 head의 latent를 vocab으로 projection해야 하므로
-  **unembedding은 η개 latent에 대해 수행**한다. `Y`는 0으로 유지.
-- **Step i ≥ 2**: 이전 step의 draft를 verify. η개 head가 각각 η개 draft
-  position에 대한 예측을 내므로 **η² 개 latent를 unembedding**하고 η번
-  compare. `k = 2, …, η` 순서로 코인을 던지고 첫 실패에서 멈춘다.
-- **종료**: `Y ≥ L`이 되는 step에서 멈춤.
-
-
-## 설치
-
-```bash
-pip install numpy matplotlib
+```text
+mtp-mcs/
+├── flops.py              # FLOPs model for trunk, heads, unembedding, compare
+├── acceptance.py         # Acceptance probability model
+├── state_machine.py      # Step-by-step MTP inference simulation
+├── monte_carlo.py        # Repeated Monte Carlo trials and aggregation
+├── configs/              # Model configs and task probability configs
+├── scripts/run_sets.py   # Runs sweeps over tasks, models, and head counts
+├── scripts/individual_graph.py
+├── scripts/draw_3types_graph.py
+└── results.zip           # Pre-generated experiment results
 ```
 
 ---
 
-## 사용법
+## Experiment Flow
 
-### 1. 한 번의 MC 실행
+### 1. Load model and task configuration
 
-```bash
-python scripts/run_mc.py --config configs/custom.json
-```
+Each experiment uses two kinds of configuration files.
 
-`configs/custom.json`은 simulation config다:
+Model configuration files define architectural parameters such as hidden size,
+intermediate size, number of layers, number of attention heads, and vocabulary
+size.
 
-```json
-{
-  "name": "sample",
-  "model_config": "configs/llama2_7b.json",
-  "prompt_length": 1024,
-  "target_length": 100,
-  "eta": 7,
-  "acceptance": {
-    "type": "custom",
-    "a_values": [
-      0.94,
-      0.84,
-      0.72,
-      0.50,
-      0.40,
-      0.34
-    ]
-  },
-  "n_trials": 100000,
-  "seed": 42,
-  "detailed_first_k": 100000,
-  "output_dir": "results/sample"
-}
-```
+Task configuration files define the simulation setting:
 
-실행 후 `results/sample/`에 4개의 파일이 생긴다:
+- task name
+- prompt length
+- target output length
+- maximum number of MTP heads
+- survival probabilities
+- number of Monte Carlo trials
 
-| 파일                   | 내용                                                     |
-|------------------------|---------------------------------------------------------|
-| `config.json`          | 재현을 위한 설정 echo                                    |
-| `summary.jsonl`        | trial마다 한 줄 — 총 FLOPs, step 수, overshoot, breakdown |
-| `detailed_sample.json` | 모든 trial의 step-by-step 로그 (coin flip 포함) |
-| `aggregates.json`      | 집계 통계 (mean, p50/p95/p99, 히스토그램 등)              |
+The task configs contain `p_values` and `a_values`.
 
-detailed_sample.json은 약 2.7GB이다. (10만 trials)
-
-### 2. CLI에서 파라미터 override
-
-config 파일을 수정하지 않고 바꿔 돌릴 수 있다:
-
-```bash
-python scripts/run_mc.py --config configs/baseline.json \
-    --override eta=6 \
-               "acceptance={\"type\":\"custom\",\"a_values\":[0.94,0.84,0.72,0.50,0.40]}" \
-               output_dir=results/eta6
-```
-
-### `MonteCarloRunner` (monte_carlo.py)
-
-같은 설정으로 여러 번 돌리고 결과를 JSON으로 저장.
-
-```python
-from monte_carlo import SimConfig, build_runner
-
-sim = SimConfig.from_json("configs/custom.json")
-runner = build_runner(sim, root_dir=".")
-runner.run()
-runner.save("results/sample")
-```
+- `p_values[k]` represents the joint survival probability up to a certain head.
+- `a_values[k]` represents the conditional acceptance probability used during
+  Monte Carlo sampling.
 
 ---
 
-## Step log 구조 (detailed_sample.json)
+### 2. Sweep over head counts
 
-```json
-{
-  "step": 1,
-  "phase": "predict_only",
-  "m": 1024,
-  "Y_before": 0,
-  "flops": {
-    "trunk": 13815206969344,
-    "heads": 3022076524544,
-    "unembedding": 1836018688,
-    "compare": 0,
-    "total": 16839119512576
-  },
-  "coin_flips": null,
-  "accepted": 0,
-  "Y_after": 0,
-  "cumulative_flops": 16839119512576
-}
+`run_sets.py` runs the same task/model pair while changing the number of MTP
+heads from `1` to the maximum `eta` specified in the task config.
+
+For example, when `eta = 20`, the simulator runs experiments for:
+
+```text
+head1, head2, head3, ..., head20
 ```
 
-step 2+ 에서는 `coin_flips`가 채워진다:
-
-```json
-{
-  "step": 2,
-  "phase": "predict_and_verify",
-  "m": 1031,
-  "Y_before": 0,
-  "flops": {
-    "trunk": 13913431801952,
-    "heads": 3043563206677,
-    "unembedding": 12852130816,
-    "compare": 223993,
-    "total": 16969847363438
-  },
-  "coin_flips": [
-    {
-      "k": 2,
-      "a_k": 0.94,
-      "u": 0.7739560485559633,
-      "accepted": true
-    },
-    {
-      "k": 3,
-      "a_k": 0.84,
-      "u": 0.4388784397520523,
-      "accepted": true
-    },
-    {
-      "k": 4,
-      "a_k": 0.72,
-      "u": 0.8585979199113825,
-      "accepted": false
-    }
-  ],
-  "accepted": 3,
-  "Y_after": 3,
-  "cumulative_flops": 33808966876014
-}
-```
-
-이 구조 덕분에 사후분석에서 "어느 head에서 주로 reject되는지", "cumulative
-FLOPs가 시간에 따라 어떻게 쌓이는지" 같은 질문에 바로 답할 수 있다.
+Each head count is simulated independently.
 
 ---
 
-## 확장
+### 3. Simulate MTP generation with a state machine
 
-- **새 모델 크기**: `configs/` 아래에 JSON 파일만 만들면 된다.
+The core simulation is implemented in `state_machine.py`.
+
+Each trial simulates generation until the accepted output length reaches the
+target length.
+
+There are two phases.
+
+#### First step: `predict_only`
+
+The first step only generates draft tokens. Since there is no previous draft to
+verify yet, no acceptance sampling is performed.
+
+The FLOPs include:
+
+- shared trunk computation
+- MTP head computation
+- unembedding for `eta` draft tokens
+
+#### Later steps: `predict_and_verify`
+
+From the second step onward, the simulator verifies the draft tokens generated
+by the previous step.
+
+At each verification step:
+
+1. The model computes predictions for the current MTP heads.
+2. The simulator samples how many tokens are accepted using `a_values`.
+3. The accepted token count is added to the generated output length.
+4. FLOPs are accumulated for that step.
 
 ---
+
+## FLOPs Model
+
+The current repository describes the **baseline no-KV-cache MTP cost model**.
+
+In no-KV-cache mode, the full sequence is recomputed at every step. Therefore,
+the trunk and MTP head FLOPs depend on the current full input length.
+
+The FLOPs are separated into four components:
+
+```text
+trunk + heads + unembedding + compare
+```
+
+### Trunk
+
+The shared transformer trunk is computed once per step.
+
+### Heads
+
+All `eta` MTP heads are computed on the full input.
+
+### Unembedding
+
+The baseline verification step assumes that every head predicts every draft
+position.
+
+Therefore, verification unembedding is counted as:
+
+```text
+eta ** 2
+```
+
+The first `predict_only` step only produces the initial draft, so it uses:
+
+```text
+eta
+```
+
+unembedding vectors.
+
+### Compare
+
+The compare cost represents greedy verification of the draft tokens.
+
+---
+
+## Monte Carlo Sampling
+
+For each trial, the simulator repeatedly samples accepted token counts until the
+target output length is reached.
+
+Acceptance is sampled using the task-specific `a_values`.
+
+For a given verification step, the simulator checks heads in order and stops at
+the first rejection. This produces the number of accepted tokens for that step.
+
+Because acceptance is stochastic, many trials are repeated and then aggregated.
+
+---
+
+## Output Structure
+
+Each head-count experiment saves aggregate JSON files.
+
+The generated result layout is:
+
+```text
+results/<task>/<model>_in<prompt_length>_out<target_length>/no_kv/
+├── head1_config.json
+├── head1_aggregates.json
+├── head2_config.json
+├── head2_aggregates.json
+├── ...
+└── head20_aggregates.json
+```
+
+The most important file is `head*_aggregates.json`.
+
+It contains:
+
+- mean total FLOPs
+- standard deviation
+- trunk / heads / unembedding / compare breakdown
+- number of steps
+- empirical accepted-token distribution
+
+---
+
+## Pre-generated Results
+
+`results.zip` contains pre-generated no-KV-cache experiment results.
+
+The plotting scripts can use this file after extraction, without rerunning the
+Monte Carlo simulation.
+
+The graphs are generated from the saved `head*_aggregates.json` files.

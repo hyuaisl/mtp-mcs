@@ -195,7 +195,7 @@ class FlopsCounter:
                 eta=eta,
                 use_kv_cache=use_kv_cache,
             )
-            un = self.unembedding(2*eta-1)
+            un = self.unembedding(eta**2)
             cp = self.compare(eta)
         else:
             # In this case, the FLOPs is same when we don't use kv_cacke
