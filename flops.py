@@ -1,15 +1,34 @@
 """
-FLOPs counter for one MTP forward pass.
+Base-only FLOPs counter for MTP forward passes.
 
-한 forward pass를 4가지로 분해:
-  - trunk       : shared trunk (L layers × transformer block)
-  - heads       : η개 MTP head (각각 transformer block)
-  - unembedding : η × η latent vectors → vocab logits
-  - compare     : η개 greedy compare (verification)
+This version intentionally measures only the baseline method.
+It still supports both No-KV-cache and KV-cache accounting.
+
+Baseline convention
+-------------------
+  - trunk       : shared trunk ((L - 1) transformer blocks)
+  - heads       : eta MTP heads, all computed on the same full input
+  - unembedding :
+        predict-only step      -> eta vectors
+        verify step            -> eta * eta vectors
+  - compare     : eta - 1 greedy verification compares
+
+Length convention
+-----------------
+total_len:
+    No KV cache:
+        full sequence length recomputed by a transformer block.
+    KV cache:
+        cached context length visible to the new query tokens.
+
+new_len:
+    number of newly computed query tokens in the current forward pass.
+    For MTP draft/verification steps this is usually eta.
 """
 
 import json
 from dataclasses import dataclass
+from typing import Optional
 
 
 @dataclass
@@ -20,17 +39,21 @@ class ModelConfig:
     intermediate_size: int
     kv_head_size: int
     layers: int
+    num_attention_heads: Optional[int] = None
 
     @classmethod
     def from_json(cls, path):
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             d = json.load(f)
-        return cls(**{k: d[k] for k in cls.__dataclass_fields__ if k in d})
 
-    def approx_params(self):
-        H, I, V, L = self.hidden_size, self.intermediate_size, self.vocab_size, self.layers
-        return L * (4 * H * H + 3 * H * I) + V * H
+        kwargs = {
+            k: d[k]
+            for k in cls.__dataclass_fields__
+            if k in d
+        }
+        cfg = cls(**kwargs)
 
+        return cfg
 
 class FlopsCounter:
     def __init__(self, cfg: ModelConfig):
@@ -40,58 +63,170 @@ class FlopsCounter:
         self.I = cfg.intermediate_size
         self.KV = cfg.kv_head_size
         self.L = cfg.layers
+        self.num_heads = cfg.num_attention_heads
 
-    # --- transformer block (길이 n 시퀀스 처리) ---
-    def _block(self, n):
-        H, I, KV, V = self.H, self.I, self.KV, self.V
+    # ------------------------------------------------------------
+    # Transformer block
+    # ------------------------------------------------------------
+    def _block(self, new_len, total_len):
+        """
+        Transformer block FLOPs for new_len query tokens attending over
+        total_len visible positions.
+
+        For no-cache full recompute, call with new_len=total_len.
+        For KV-cache decoding, call with new_len=q_len and total_len=past/context.
+        """
+        H = self.H
+        I = self.I
+        KV = self.KV
+        num_heads = self.num_heads
+        head_size = H / num_heads
+
+        new_len = int(new_len)
+        total_len = int(total_len)
+
+        if new_len <= 0 or total_len <= 0:
+            return 0
+
         # attention
-        rmsnorm = (4 * H + 2) * n
-        qkv = n * (H + 2 * KV) * (2 * H - 1)
-        rope = 3 * (H + KV) * n
-        attn = (4 * H + 5) * n * n - (2 + H) * n
-        oproj = n * (2 * H - 1) * H
-        res1 = n * H
+        rmsnorm = (4 * H + 2) * new_len
+        qkv = new_len * (H + 2 * KV) * (2 * H - 1)
+        rope = 3 * (H + KV) * new_len
+        attn = ((4*total_len-1)*H + num_heads*(5*total_len-2))*new_len 
+        oproj = new_len * (2 * H - 1) * H
+        res1 = new_len * H
+
         # ffn
-        rms2 = (4 * H + 2) * n
-        gate_up = (4 * H - 2) * n * I
-        silu = 5 * I * n
-        down = (2 * I - 1) * n * H
-        res2 = n * H
-        return (rmsnorm + qkv + rope + attn + oproj + res1
-                + rms2 + gate_up + silu + down + res2)
+        rms2 = (4 * H + 2) * new_len
+        gate_up = (4 * H - 2) * new_len * I
+        silu = 5 * I * new_len
+        down = (2 * I - 1) * new_len * H
+        res2 = new_len * H
 
-    # --- 공개 API ---
-    def trunk(self, m):
-        return (self.L-1) * self._block(m)
+        return (
+            rmsnorm + qkv + rope + attn + oproj + res1
+            + rms2 + gate_up + silu + down + res2
+        )
 
-    def heads(self, m, eta, accepted):
-        return self._block(m) + (eta-1) * self._block(m-eta+accepted)
+    def _select_block(self, total_len, use_kv_cache=False, new_len=1):
+        total_len = int(total_len)
+        new_len = int(new_len)
 
+        if total_len <= 0 or new_len <= 0:
+            return 0
+
+        if use_kv_cache:
+            return self._block(new_len=new_len, total_len=total_len)
+
+        # No KV cache: recompute the full sequence.
+        return self._block(new_len=total_len, total_len=total_len)
+
+    # ------------------------------------------------------------
+    # Trunk / heads: baseline only
+    # ------------------------------------------------------------
+    def trunk(self, total_len, use_kv_cache=False, new_len=1):
+        """Shared trunk FLOPs. The last block is counted as an MTP head."""
+        return (self.L - 1) * self._select_block(
+            total_len=total_len,
+            use_kv_cache=use_kv_cache,
+            new_len=new_len,
+        )
+
+    def heads_base(self, total_len, eta, use_kv_cache=False):
+        """Baseline head FLOPs: all eta heads use the same full input."""
+        eta = int(eta)
+        if eta <= 0:
+            return 0
+
+        return eta * self._select_block(
+            total_len=total_len,
+            use_kv_cache=use_kv_cache,
+            new_len=eta,
+        )
+
+    # Backward-compatible alias. accepted is ignored for baseline accounting.
+    def heads(self, m, eta, accepted=None, use_kv_cache=False):
+        return self.heads_base(
+            total_len=m,
+            eta=eta,
+            use_kv_cache=use_kv_cache,
+        )
+
+    # ------------------------------------------------------------
+    # Unembedding / compare
+    # ------------------------------------------------------------
     def unembedding(self, n_vectors):
-        # n_vectors개의 latent 각각 rmsnorm + unembed + softmax
+        n_vectors = int(n_vectors)
+        if n_vectors <= 0:
+            return 0
+
         per = (4 * self.H + 2) + (2 * self.H - 1) * self.V
         return n_vectors * per
 
     def compare(self, eta):
-        # η개의 argmax over vocab
-        return eta * (self.V - 1)
+        """Greedy verification compare. Head1 is fixed, so compare eta-1 slots."""
+        eta = int(eta)
+        return (eta - 1) * (self.V - 1)
 
-    def breakdown(self, m, eta, accepted, do_verify):
-        """
-        한 step의 FLOPs breakdown.
-            - step 1 (do_verify=False): η개 head latent → unembedding (draft 생성)
-            - step 2+ (do_verify=True): η² 개 latent → unembedding, η번 compare
-        """
-        tr = self.trunk(m)
-        hd = self.heads(m, eta, accepted)
+    # ------------------------------------------------------------
+    # Base-only breakdown
+    # ------------------------------------------------------------
+    def breakdown_base(
+        self,
+        total_len,
+        eta,
+        do_verify=True,
+        use_kv_cache=False,
+        new_len=None,
+    ):
+        """FLOPs breakdown for the baseline method only."""
+        eta = int(eta)
+        if new_len is None:
+            new_len = eta
+        
         if do_verify:
-            un = self.unembedding(2*eta-1)   # η개 head × η개 draft position
+            tr = self.trunk(
+                total_len=total_len,
+                use_kv_cache=use_kv_cache,
+                new_len=new_len,
+            )
+            hd = self.heads_base(
+                total_len=total_len,
+                eta=eta,
+                use_kv_cache=use_kv_cache,
+            )
+            un = self.unembedding(2*eta-1)
             cp = self.compare(eta)
         else:
-            un = self.unembedding(eta)         # draft 생성용 η개 latent만
+            # In this case, the FLOPs is same when we don't use kv_cacke
+            tr = self.trunk(
+                total_len=total_len,
+                use_kv_cache=False,
+                new_len=new_len,
+            )
+            hd = self.heads_base(
+                total_len=total_len,
+                eta=eta,
+                use_kv_cache=False,
+            )
+            # First predict-only draft generation: eta draft logits only.
+            un = self.unembedding(eta)
             cp = 0
+
         return {
-            "trunk": tr, "heads": hd,
-            "unembedding": un, "compare": cp,
+            "trunk": tr,
+            "heads": hd,
+            "unembedding": un,
+            "compare": cp,
             "total": tr + hd + un + cp,
         }
+
+    # not use this function
+    def breakdown(self, m, eta, accepted=None, do_verify=True, use_kv_cache=False):
+        return self.breakdown_base(
+            total_len=m,
+            eta=eta,
+            do_verify=do_verify,
+            use_kv_cache=use_kv_cache,
+            new_len=eta,
+        )

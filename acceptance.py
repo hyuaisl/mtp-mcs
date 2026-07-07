@@ -38,60 +38,12 @@ class CustomAcceptance:
         if idx >= len(self.a_values):
             return 0.0
         return self.a_values[idx]
-
-    def mu(self, eta):
-        # 일반식: μ = Σ p_k = Σ ∏_{j=1}^k a_j
-        prod = 1.0
-        total = 0.0
-        for k in range(1, eta + 1):
-            total += prod
-            if k <= eta - 1 and k - 1 < len(self.a_values):
-                prod *= self.a_values[k - 1] if (k - 1) >= 0 else 1.0
-            # 다음 루프의 p_{k+1} 준비. k번째 루프 끝에서 a_{k+1} 곱해야 함.
-            # 여기서는 간단히 재계산
-        # 위 로직 복잡하니 compute_pk 사용으로 대체
-        from_pk = compute_pk(self, eta).sum()
-        return float(from_pk)
-
-
+    
 def build(spec):
     t = spec.get("type", "custom")
     if t == "custom":
         return CustomAcceptance(spec["a_values"])
     raise ValueError(f"Unknown acceptance type: {t}")
-
-
-def compute_pk(acc, eta):
-    """p_k(η) = ∏_{j=1}^k a_j(η), k=1..η.  길이 η의 numpy array."""
-    pk = np.empty(eta, dtype=np.float64)
-    prod = 1.0
-    for k in range(1, eta + 1):
-        prod *= acc.a_k(k, eta)
-        pk[k - 1] = prod
-    return pk
-
-
-def compute_pmf(acc, eta):
-    """P(A_i = k), k=1..η.  pk - p_{k+1} (p_{η+1}=0)."""
-    pk = compute_pk(acc, eta)
-    pmf = pk.copy()
-    pmf[:-1] -= pk[1:]        # P(A=k) = p_k - p_{k+1}
-    # 수치 오차 방지
-    pmf = np.clip(pmf, 0.0, None)
-    s = pmf.sum()
-    if s > 0:
-        pmf /= s
-    return pmf
-
-
-def theoretical_moments(acc, eta):
-    pk = compute_pk(acc, eta)                            # p_1..p_η
-    ks = np.arange(1, eta + 1, dtype=np.float64)
-    mu = float(pk.sum())
-    mu2 = float(((2 * ks - 1) * pk).sum())
-    mu3 = float(((3 * ks * ks - 3 * ks + 1) * pk).sum())
-    var = mu2 - mu * mu
-    return {"mu": mu, "mu2": mu2, "mu3": mu3, "var": var}
 
 
 def sample_coin_flips(acc, eta, rng):
