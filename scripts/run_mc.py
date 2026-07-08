@@ -36,8 +36,6 @@ def _apply_overrides(d, overrides):
 def _print_saved_files(out_dir):
     names = [
         "config.json",
-        "summary.jsonl",
-        "detailed_sample.json",
         "aggregates.json",
     ]
     for fn in names:

@@ -86,6 +86,9 @@ def main():
     )
     ap.add_argument("--task-configs", nargs="*", default=DEFAULT_TASK_CONFIGS)
     ap.add_argument("--model-configs", nargs="*", default=DEFAULT_MODEL_CONFIGS)
+    ap.add_argument("--eta-start", type=int, default=1)
+    ap.add_argument("--eta-end", type=int, default=None)
+    ap.add_argument("--skip-existing", action="store_true")
     args = ap.parse_args()
 
     for task_cfg_path in args.task_configs:
@@ -100,6 +103,20 @@ def main():
 
         max_eta = int(base_sim_cfg.eta)
 
+        eta_start = int(args.eta_start)
+        eta_end = int(args.eta_end) if args.eta_end is not None else max_eta
+
+        if eta_start < 1:
+            raise ValueError(f"--eta-start must be >= 1, got {eta_start}")
+
+        if eta_end > max_eta:
+            raise ValueError(
+                f"--eta-end={eta_end} is larger than config eta={max_eta}. "
+                f"Set eta=100 in the task config or use --override eta=100."
+            )
+
+        if eta_start > eta_end:
+            raise ValueError(f"--eta-start={eta_start} > --eta-end={eta_end}")
         print("=" * 80)
         print(f"[task config] {task_cfg_path}")
         print(f"[task] {base_sim_cfg.name}")
@@ -109,7 +126,7 @@ def main():
             for mode in args.modes:
                 use_kv = MODE_TO_USE_KV[mode]
 
-                for head_num in range(1, max_eta + 1):
+                for head_num in range(eta_start, eta_end + 1):
                     local = base_sim_cfg.to_dict()
                     local["model_config"] = model
                     local["eta"] = head_num

@@ -13,7 +13,7 @@ def save_asymptote_graph(save_dir: str, filename: str):
     code = np.array([1.0, 0.94, 0.84, 0.72])
     wiki = np.array([1.0, 0.88, 0.69, 0.55])
 
-    def calculate_mtp_probs(C, k, max_heads=20):
+    def calculate_mtp_probs(C, k, max_heads=100):
         x = np.arange(1, max_heads + 1)
 
         # a_k = C + (1-C) * exp(-k * (x-1))

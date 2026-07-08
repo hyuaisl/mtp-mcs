@@ -65,12 +65,12 @@ byte =[
 # =========================
 styles = {
     'Chat': {
-        'color': '#442d1c',
+        'color': '#96966e',
         'linestyle': '-.',
         'marker': '<',
     },
     'Robot': {
-        'color': '#96966e',
+        'color': '#442d1c',
         'linestyle': (0, (6.4, 1.6, 1.0, 1.6)),
         'marker': '^',
     },
