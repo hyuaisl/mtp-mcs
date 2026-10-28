@@ -136,7 +136,7 @@ def main():
 
                     model_name = _safe_name(model)
                     local["output_dir"] = os.path.join(
-                        "results2",
+                        os.path.join(ROOT, "results3"),
                         f"{base_sim_cfg.name}", f"{model_name}_in{base_sim_cfg.prompt_length}_out{base_sim_cfg.target_length}",
                         mode,
                     )

@@ -92,7 +92,16 @@ class FlopsCounter:
         rmsnorm = (4 * H + 2) * new_len
         qkv = new_len * (H + 2 * KV) * (2 * H - 1)
         rope = 3 * (H + KV) * new_len
-        attn = ((4*total_len-1)*H + num_heads*(5*total_len-2))*new_len 
+        # Causal attention FLOPs
+        q = new_len
+        m = total_len
+
+        pairs = q * (m - q) + q * (q + 1) // 2
+
+        attn = (
+            (4 * H + 5 * num_heads) * pairs
+            - (H + 2 * num_heads) * q
+        ) 
         oproj = new_len * (2 * H - 1) * H
         res1 = new_len * H
 

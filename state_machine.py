@@ -207,7 +207,8 @@ class MTPStateMachine:
             cumulative_flops=self.cumulative,
             cumulative_base_flops=self.cumulative,
         )
-        
+        self.logs.append(log)
+
         if self.Y >= self.L:
             self.done = True
         return log

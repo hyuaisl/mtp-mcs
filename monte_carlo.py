@@ -7,6 +7,7 @@ Base-only version:
 """
 
 import json
+import gzip
 import os
 import time
 from dataclasses import dataclass
@@ -73,27 +74,38 @@ class MonteCarloRunner:
         t0 = time.time()
         report_every = max(1, self.cfg.n_trials // 10)
 
-        for i in range(self.cfg.n_trials):
-            sm = MTPStateMachine(
-                flops_counter=self.fc,
-                acceptance=self.acc,
-                prompt_length=self.cfg.prompt_length,
-                target_length=self.cfg.target_length,
-                eta=self.cfg.eta,
-                rng=rng,
-                use_coin_flips=self.cfg.use_coin_flips,
-                use_kv_cache=self.cfg.use_kv_cache,
-            )
-            result = sm.run()
-            self.summaries.append(result.summary_dict())
+        # Save the original StepLog records without keeping them all in RAM.
+        os.makedirs(self.cfg.output_dir, exist_ok=True)
+        log_path = os.path.join(
+            self.cfg.output_dir, f"head{self.cfg.eta}_steps.jsonl.gz"
+        )
+        with gzip.open(log_path, "wt", encoding="utf-8") as step_file:
+            for i in range(self.cfg.n_trials):
+                sm = MTPStateMachine(
+                    flops_counter=self.fc,
+                    acceptance=self.acc,
+                    prompt_length=self.cfg.prompt_length,
+                    target_length=self.cfg.target_length,
+                    eta=self.cfg.eta,
+                    rng=rng,
+                    use_coin_flips=self.cfg.use_coin_flips,
+                    use_kv_cache=self.cfg.use_kv_cache,
+                )
+                result = sm.run()
+                self.summaries.append(result.summary_dict())
+                step_file.write(json.dumps({
+                    "trial": i,
+                    "step_logs": [log.to_dict() for log in result.step_logs],
+                }, ensure_ascii=False) + "\n")
 
-            if verbose and ((i + 1) % report_every == 0 or i + 1 == self.cfg.n_trials):
-                print(f"  [{i + 1}/{self.cfg.n_trials}] trials done")
+                if verbose and ((i + 1) % report_every == 0 or i + 1 == self.cfg.n_trials):
+                    print(f"  [{i + 1}/{self.cfg.n_trials}] trials done")
 
         self.elapsed = time.time() - t0
         if verbose:
             rate = self.cfg.n_trials / self.elapsed if self.elapsed > 0 else float("inf")
             print(f"  finished in {self.elapsed:.2f}s ({rate:.0f} trials/s)")
+            print(f"  step logs: {log_path}")
 
     def _stats(self, values):
         arr = np.array(values, dtype=np.float64)
