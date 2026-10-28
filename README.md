@@ -31,7 +31,7 @@ mtp-mcs/
 │   │                         # earlier figures from the aggregates (no cache misses)
 │   └── heads_accept_probability.py, real_heads_prob.py, byte_prob.py
 │                             # acceptance-profile plots and fits
-└── results3/                 # Results of the KV-miss experiment (see below)
+└── results3.zip              # Results of the KV-miss experiment; unzip to results3/ (see below)
 ```
 
 ---
@@ -224,7 +224,7 @@ results3/<task>/configs__<model>_json_in285_out100/{no_kv,kv}/
 
 `head*_steps.jsonl.gz` has one line per trial with the FLOPs and accepted tokens
 of every step. These files are large (about 116 GB for the whole experiment) and
-are not in git.
+are not included in `results3.zip`.
 
 ---
 
@@ -233,6 +233,20 @@ are not in git.
 This experiment produces the Monte Carlo results of the paper: Llama2-7B and
 Llama2-70B, five tasks, `eta = 1..32`, 100,000 trials per head count, seed 42,
 and a KV-cache hit rate of 70% (miss probability `p = 0.3`).
+
+### Results
+
+All results are in `results3.zip` (about 13 MB). Extract it in the repository
+root:
+
+```bash
+unzip results3.zip        # creates results3/
+```
+
+The archive contains everything listed under [Outputs](#outputs) except the
+per-step logs (`head*_steps.jsonl.gz`), which are too large. Steps 3 and 4 of the
+[Pipeline](#pipeline) run directly on the extracted files; step 2 needs the step
+logs and therefore a rerun of step 1.
 
 ### Miss model
 
@@ -310,7 +324,7 @@ python scripts/kv_miss_result.py > results3/result.txt
 | Path | Content |
 |---|---|
 | `results3/<task>/.../{kv,no_kv}/head*_aggregates.json` | per head count and mode: mean and SD of the total FLOPs over trials (no misses mixed in) |
-| `results3/<task>/.../{kv,no_kv}/head*_steps.jsonl.gz` | every step of every trial; input of step 2. Not in git; regenerate with step 1 |
+| `results3/<task>/.../{kv,no_kv}/head*_steps.jsonl.gz` | every step of every trial; input of step 2. Not in `results3.zip`; regenerate with step 1 |
 | `results3/graph_cache_miss_step_sd/json/` | per model and task (p = 0.3), one row per `eta`: `J_p(eta)`, `J_p(eta) / J(1)`, `sigma`, `sigma_A^2`, cache-miss variance |
 | `results3/graph_cache_miss_paper/` | the paper's Fig. 4: `fig_kvmiss030_acceptance3_eta20_llama2_{7b,70b}.{pdf,png}` |
 | `results3/graph_cache_miss_extra/` | reference material not used in the paper (other bands, `eta` up to 32, `spread`, and other miss probabilities) |

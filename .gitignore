@@ -8,8 +8,8 @@ venv/
 results/
 results2/
 
-# Per-step logs of the KV-cache miss experiment (about 116 GB; regenerate with scripts/run_sets.py)
-results3/**/*_steps.jsonl.gz
+# Results of the KV-cache miss experiment: committed as results3.zip (without the per-step logs, about 116 GB)
+results3/
 
 # vscode config
 .vscode/
