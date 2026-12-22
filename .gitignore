@@ -1,0 +1,15 @@
+# Python Intermediate Representation folder
+__pycache__/
+
+# Virtual environment folder
+venv/
+
+# The results of experiments (Too Large)
+results/
+results2/
+
+# Results of the KV-cache miss experiment: committed as results3.zip (without the per-step logs, about 116 GB)
+results3/
+
+# vscode config
+.vscode/

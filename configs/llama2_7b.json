@@ -1,0 +1,9 @@
+{
+  "name": "llama2-7b",
+  "vocab_size": 32000,
+  "hidden_size": 4096,
+  "intermediate_size": 11008,
+  "kv_head_size": 4096,
+  "layers": 32,
+  "num_attention_heads": 32
+}
